@@ -2,6 +2,13 @@
 
 All notable changes to `pawly` are documented in this file.
 
+## [0.8.2] - 2026-12-24
+
+### Ergonomics & Alignment
+- Added `PreparedRequest.wire_model` property for direct provider-stripped model IDs (`model=req.wire_model`) in custom OpenAI/Anthropic/vLLM `app.session()` loops while keeping `req.model` backwards-compatible.
+- Resolved `__version__` from adjacent `VERSION` in source checkouts before falling back to installed distribution metadata.
+- Unified `PaymentMethodRequiredError` defaults, docs, and AI coding references (`README.md`, `PYPI_README.md`, `llms.txt`) around the live **50,000 free Action Credits/month** Starter tier (`$0.10/1K` PAYG, `$29/mo` Pro 400K, `$149/mo` Team 3M).
+
 ## [0.8.1] - 2026-12-19
 
 ### Hygiene & Hardening

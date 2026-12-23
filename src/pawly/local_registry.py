@@ -801,10 +801,10 @@ class LocalRegistry:
     ) -> dict[str, Any]:
         """Route a natural-language goal using Pawly Cloud AWM (schema-only, zero source upload).
 
-        3-stage progressive funnel:
-          1. 3 free unauthenticated calls per device -> `status="login_required"` (`pawly login`)
-          2. 50 free Starter calls with API key (no card required) -> `status="payment_required"` (`pawly billing`)
-          3. Bind payment method (+$5 free credit) for pay-as-you-go / Cloud Plus / paid skills.
+        Progressive billing funnel:
+          1. Authenticate with `pawly login` or `PAWLY_API_KEY` (`status="login_required"` if missing/invalid).
+          2. 50,000 free Starter Action Credits/month with API key (no card required) -> `status="payment_required"` (`billing_url`).
+          3. Bind payment method (+$5 welcome credit) for PAYG ($0.10/1K Action Credits) / Pro ($29/mo, 400K) / Team ($149/mo, 3M) / paid skills.
         """
         t0 = perf_counter()
         skills = self.list_skills()
@@ -858,7 +858,7 @@ class LocalRegistry:
                 "card_bonus_usd": exc.card_bonus_usd,
                 "quota_used": exc.quota_used,
                 "quota_limit": exc.quota_limit,
-                "quota_remaining": 0,
+                "quota_remaining": max(0, exc.quota_limit - exc.quota_used),
                 "has_payment_method": False,
                 "confidence": 0.0,
                 "latency_ms": latency_ms,

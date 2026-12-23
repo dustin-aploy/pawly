@@ -13,4 +13,14 @@ prune .pawly
 prune dist
 exclude README.md
 exclude VERSION
+exclude tests/test_growth_funnel_contracts.py
+exclude src/pawly/contracts.py
+exclude src/pawly/managed_access.py
+exclude src/pawly/pawprint_loader.py
+exclude src/pawly/types.py
+prune src/pawly/approval
+prune src/pawly/loader
+prune src/pawly/policy
+prune src/pawly/schemas
+prune src/pawly/validator
 global-exclude __pycache__ *.py[cod] .DS_Store

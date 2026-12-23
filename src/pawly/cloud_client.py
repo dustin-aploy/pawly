@@ -65,8 +65,18 @@ class TrialLimitReachedError(CloudAWMError):
         self.trial_limit = trial_limit
 
 
+def _parse_int_field(data: dict[str, Any], key: str, default: int) -> int:
+    raw = data.get(key)
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
 class PaymentMethodRequiredError(CloudAWMError):
-    """Raised when the 50 free Starter calls are used or a paid skill requires a card on file."""
+    """Raised when the 50,000 free Starter Action Credits/month are used or a paid skill requires a card on file."""
 
     def __init__(
         self,
@@ -74,8 +84,8 @@ class PaymentMethodRequiredError(CloudAWMError):
         *,
         billing_url: str = DEFAULT_BILLING_URL,
         card_bonus_usd: int = 5,
-        quota_used: int = 50,
-        quota_limit: int = 50,
+        quota_used: int = 50_000,
+        quota_limit: int = 50_000,
     ) -> None:
         super().__init__(message, status_code=402, code="payment_method_required", billing_url=billing_url)
         self.billing_url = billing_url
@@ -181,7 +191,7 @@ def save_credentials(
     path.parent.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = {
         "api_key": api_key.strip(),
-        "cloud_url": (cloud_url or resolve_cloud_url()).rstrip("/"),
+        "cloud_url": resolve_cloud_url(cloud_url),
         "logged_in_at": datetime.now(timezone.utc).isoformat(),
     }
     if email:
@@ -294,7 +304,7 @@ class CloudAWMClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "pawly-sdk/0.8.1",
+            "User-Agent": "pawly-sdk/0.8.2",
         }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -330,6 +340,8 @@ class CloudAWMClient:
                 err_data = json.loads(body_text) if body_text else {}
             except json.JSONDecodeError:
                 err_data = {}
+            if not isinstance(err_data, dict):
+                err_data = {}
             err_code = str(err_data.get("error") or f"http_{exc.code}")
             err_msg = str(err_data.get("message") or body_text or f"HTTP {exc.code}")
             login_url = str(err_data.get("login_url") or f"{self.cloud_url}/pawly/cli-auth")
@@ -338,16 +350,16 @@ class CloudAWMClient:
                 raise PaymentMethodRequiredError(
                     err_msg,
                     billing_url=billing_url,
-                    card_bonus_usd=int(err_data.get("card_bonus_usd") or 5),
-                    quota_used=int(err_data.get("quota_used") or 50),
-                    quota_limit=int(err_data.get("quota_limit") or 50),
+                    card_bonus_usd=_parse_int_field(err_data, "card_bonus_usd", 5),
+                    quota_used=_parse_int_field(err_data, "quota_used", 50_000),
+                    quota_limit=_parse_int_field(err_data, "quota_limit", 50_000),
                 ) from exc
             if exc.code == 402 or err_code == "trial_limit_reached":
                 raise TrialLimitReachedError(
                     err_msg,
                     login_url=login_url,
-                    trial_used=int(err_data.get("trial_used") or 3),
-                    trial_limit=int(err_data.get("trial_limit") or 3),
+                    trial_used=_parse_int_field(err_data, "trial_used", 3),
+                    trial_limit=_parse_int_field(err_data, "trial_limit", 3),
                 ) from exc
             raise CloudAWMError(err_msg, status_code=exc.code, code=err_code, login_url=login_url, billing_url=billing_url) from exc
         except urllib_error.URLError as exc:
@@ -387,7 +399,7 @@ class CloudAWMClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "pawly-sdk/0.8.1",
+            "User-Agent": "pawly-sdk/0.8.2",
             "Authorization": f"Bearer {self.api_key}",
             "X-Pawly-Key": self.api_key,
         }
@@ -400,12 +412,14 @@ class CloudAWMClient:
         try:
             with urllib_request.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8")
-                return json.loads(raw) if raw else {"ok": True}
+                return json.loads(raw) if raw.strip() else {"ok": True}
         except urllib_error.HTTPError as exc:
             body_text = exc.read().decode("utf-8", errors="ignore")
             try:
                 err_data = json.loads(body_text) if body_text else {}
             except json.JSONDecodeError:
+                err_data = {}
+            if not isinstance(err_data, dict):
                 err_data = {}
             raise CloudAWMError(
                 str(err_data.get("message") or err_data.get("detail") or body_text or f"HTTP {exc.code}"),
@@ -444,8 +458,7 @@ class CloudAWMClient:
         """
         if not self.api_key:
             return None
-        base_api = (api_url or os.environ.get("PAWLY_API_URL") or DEFAULT_CLOUD_API_URL).strip().rstrip("/")
-        url = f"{base_api}/v1/awm:decide"
+        url = f"{self._resolve_api_base(api_url)}/v1/awm:decide"
         payload: dict[str, Any] = {
             "goal": str(goal or "")[:1200],
             "skills": skills[:80],
@@ -468,7 +481,7 @@ class CloudAWMClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.1",
+                "User-Agent": "pawly-sdk/0.8.2",
             },
             method="POST",
         )
@@ -494,10 +507,7 @@ class CloudAWMClient:
         """Best-effort metadata-only action receipt sync to Pawly Cloud Dashboard."""
         if not self.api_key:
             return False
-        base_api = (api_url or os.environ.get("PAWLY_API_URL") or DEFAULT_CLOUD_API_URL).strip().rstrip("/")
-        if base_api.endswith("/v1"):
-            base_api = base_api[:-3]
-        url = f"{base_api}/v1/actions:ingest"
+        url = f"{self._resolve_api_base(api_url)}/v1/actions:ingest"
         payload = {
             "event_type": event_type,
             "outcome": outcome,
@@ -513,7 +523,7 @@ class CloudAWMClient:
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.1",
+                "User-Agent": "pawly-sdk/0.8.2",
             },
             method="POST",
         )
@@ -528,9 +538,10 @@ class CloudAWMClient:
     # ------------------------------------------------------------------
 
     def _resolve_api_base(self, api_url: str | None = None) -> str:
-        base = (api_url or os.environ.get("PAWLY_API_URL") or DEFAULT_CLOUD_API_URL).strip().rstrip("/")
+        raw = (api_url or "").strip() or os.environ.get("PAWLY_API_URL", "").strip() or DEFAULT_CLOUD_API_URL
+        base = raw.rstrip("/")
         if base.endswith("/v1"):
-            base = base[:-3]
+            base = base[:-3].rstrip("/")
         return base
 
     def _engine_post(
@@ -557,7 +568,7 @@ class CloudAWMClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.1",
+                "User-Agent": "pawly-sdk/0.8.2",
             },
             method="POST",
         )
@@ -571,11 +582,27 @@ class CloudAWMClient:
                 err_data = json.loads(body_text) if body_text else {}
             except json.JSONDecodeError:
                 err_data = {}
+            if not isinstance(err_data, dict):
+                err_data = {}
+            err_code = str(err_data.get("error") or f"http_{exc.code}")
+            err_msg = str(err_data.get("detail") or err_data.get("message") or body_text or f"HTTP {exc.code}")
+            login_url = str(err_data.get("login_url") or f"{self.cloud_url}/pawly/cli-auth")
+            billing_url_raw = err_data.get("billing_url")
+            default_billing_url = f"{self.cloud_url}/billing/payment-methods?from=cli&bonus=5"
+            if err_code == "payment_method_required" or exc.code == 402:
+                raise PaymentMethodRequiredError(
+                    err_msg,
+                    billing_url=str(billing_url_raw or default_billing_url),
+                    card_bonus_usd=_parse_int_field(err_data, "card_bonus_usd", 5),
+                    quota_used=_parse_int_field(err_data, "quota_used", 50_000),
+                    quota_limit=_parse_int_field(err_data, "quota_limit", 50_000),
+                ) from exc
             raise CloudAWMError(
-                str(err_data.get("detail") or err_data.get("message") or body_text or f"HTTP {exc.code}"),
+                err_msg,
                 status_code=exc.code,
-                code=str(err_data.get("error") or f"http_{exc.code}"),
-                login_url=f"{self.cloud_url}/pawly/cli-auth",
+                code=err_code,
+                login_url=login_url,
+                billing_url=str(billing_url_raw) if billing_url_raw else None,
             ) from exc
         except urllib_error.URLError as exc:
             raise CloudAWMError(

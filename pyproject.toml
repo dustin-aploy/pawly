@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pawly"
-version = "0.8.1"
-description = "Pawly — Agent System 1 Python SDK, CLI & MCP server (zero dependencies)."
+version = "0.8.2"
+description = "Think once. Execute many. Pawly — Agent System 1 (~20ms action co-processor) Python SDK, CLI & MCP server (zero dependencies)."
 readme = "PYPI_README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
@@ -19,6 +19,8 @@ keywords = [
   "anthropic",
   "tool-calling",
   "action-world-model",
+  "agent-runtime",
+  "python-sdk",
   "pawly",
 ]
 dependencies = []
@@ -47,6 +49,10 @@ dev = ["pytest>=8"]
 [project.urls]
 Homepage = "https://developer.aploy.ai/pawly"
 Documentation = "https://developer.aploy.ai/docs"
+"Live AWM Demo" = "https://developer.aploy.ai/awm"
+Onboarding = "https://developer.aploy.ai/pawly/onboarding"
+Benchmarks = "https://developer.aploy.ai/benchmarks/tau3-bench"
+"MCP Guide" = "https://developer.aploy.ai/mcp"
 Repository = "https://github.com/dustin-aploy/pawly"
 Issues = "https://github.com/dustin-aploy/pawly/issues"
 Changelog = "https://github.com/dustin-aploy/pawly/blob/main/CHANGELOG.md"

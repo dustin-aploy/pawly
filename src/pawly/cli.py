@@ -1,4 +1,4 @@
-"""Unified Pawly CLI (`pawly` v0.8.0 — Leaderboard Cloud Engine, Local Hands)."""
+"""Unified Pawly CLI (`pawly` v0.8.2 — Leaderboard Cloud Engine, Local Hands)."""
 
 from __future__ import annotations
 
@@ -91,11 +91,20 @@ def _cmd_register(args: argparse.Namespace) -> int:
 def _cmd_validate(args: argparse.Namespace) -> int:
     app = PawlyApp.from_config(args.config) if args.config else PawlyApp(workspace=args.workspace)
     report = app.registration_report()
+    strict = bool(getattr(args, "strict", False))
+    passed = report.passed and (not strict or report.warning_count == 0)
+    if strict and report.passed and not passed:
+        report.passed = False
     if args.json:
-        _print_json(report.to_dict())
+        payload = report.to_dict()
+        if strict:
+            payload["strict"] = True
+        _print_json(payload)
     else:
         print(report.summary())
-    return 0 if report.passed else 1
+        if strict and not passed and report.error_count == 0 and report.warning_count > 0:
+            print(f"Strict mode (--strict): failed due to {report.warning_count} warning(s).")
+    return 0 if passed else 1
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
@@ -226,6 +235,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_val = sub.add_parser("validate", aliases=["doctor"], help="Validate registered skills against Pawly Skill Contract")
     p_val.add_argument("--config", "-c", default=None)
+    p_val.add_argument("--strict", action="store_true", help="Fail on validation warnings as well as errors (CI mode)")
     p_val.add_argument("--json", action="store_true")
     p_val.set_defaults(func=_cmd_validate)
 

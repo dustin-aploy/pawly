@@ -1,3 +1,4 @@
+# [OSS Example]
 # Declarative Pawly configuration (`pawly register --config` & `pawly mcp --config`)
 # Bring Your Own Models & API Keys via standard environment variables
 # (OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY / DEEPSEEK_API_KEY / DASHSCOPE_API_KEY)

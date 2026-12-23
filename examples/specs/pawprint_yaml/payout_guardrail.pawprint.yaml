@@ -1,3 +1,4 @@
+# [OSS Example]
 name: approve_wire_payout
 description: Initiate a bank wire payout to an external vendor account
 category: Finance

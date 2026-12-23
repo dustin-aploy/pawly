@@ -1,4 +1,4 @@
-"""Unified Thin Open-Source Pawly SDK (`pawly` v0.8.1 — Cloud Brain, Local Hands).
+"""Unified Thin Open-Source Pawly SDK (`pawly` v0.8.2 — Cloud Brain, Local Hands).
 
 ONE canonical developer interface backed by Pawly Cloud's unified 3-Plane Engine:
   - The developer's LLM ALWAYS sees ALL registered tools wrapped by Pawly Cloud's
@@ -342,7 +342,7 @@ def _execute_openapi_http(rec: LocalSkillRecord, provided_args: dict[str, Any], 
             final_path = final_path.replace("{" + pname + "}", urllib_parse.quote(str(args.pop(pname)), safe=""))
     url = f"{base_url}{final_path}"
     body_bytes = None
-    headers = {"Accept": "application/json", "User-Agent": "pawly-sdk/0.8.1"}
+    headers = {"Accept": "application/json", "User-Agent": "pawly-sdk/0.8.2"}
     if matched_method in {"GET", "DELETE", "HEAD"}:
         if args:
             url = f"{url}?{urllib_parse.urlencode({k: str(v) for k, v in args.items()})}"
@@ -744,19 +744,37 @@ def _load_pawprint_boundaries(path: str | Path) -> dict[str, list[str]]:
             "block": list(cfg.blocked_actions),
             "smart": list(getattr(cfg, "smart_actions", ()) or ()),
         }
-    except ImportError:
+    except OSError:
+        raise
+    except Exception:
         pass
 
     file_path = Path(path)
     raw = file_path.read_text(encoding="utf-8")
     if file_path.suffix.lower() == ".json":
         data = json.loads(raw)
-        actions = data.get("actions") if isinstance(data.get("actions"), Mapping) else data
+        if not isinstance(data, Mapping):
+            raise ValueError(f"Pawprint JSON must be a mapping, got {type(data).__name__}")
+        actions_block = data.get("actions")
+        actions = actions_block if isinstance(actions_block, Mapping) else data
+
+        def _json_bucket(*keys: str) -> list[str]:
+            items: list[str] = []
+            for k in keys:
+                val = actions.get(k)
+                if isinstance(val, (list, tuple)):
+                    for item in val:
+                        if isinstance(item, str) and item.strip():
+                            items.append(item.strip())
+                    if items:
+                        return items
+            return items
+
         return {
-            "allow": [str(x) for x in (actions.get("allow") or actions.get("allowed_actions") or [])],
-            "review": [str(x) for x in (actions.get("review") or actions.get("review_actions") or [])],
-            "block": [str(x) for x in (actions.get("block") or actions.get("blocked_actions") or [])],
-            "smart": [str(x) for x in (actions.get("smart") or actions.get("smart_actions") or [])],
+            "allow": _json_bucket("allow", "allowed_actions"),
+            "review": _json_bucket("review", "review_actions"),
+            "block": _json_bucket("block", "blocked_actions"),
+            "smart": _json_bucket("smart", "smart_actions"),
         }
 
     buckets: dict[str, list[str]] = {"allow": [], "review": [], "block": [], "smart": []}
@@ -771,29 +789,48 @@ def _load_pawprint_boundaries(path: str | Path) -> dict[str, list[str]]:
         "smart_actions": "smart",
     }
     current: str | None = None
+    current_indent: int | None = None
     for raw_line in raw.splitlines():
         line = raw_line.split("#", 1)[0].rstrip()
         if not line.strip():
             continue
+        indent = len(line) - len(line.lstrip(" \t"))
         stripped = line.strip()
-        if stripped.startswith("- ") and current is not None:
-            val = stripped[2:].strip().strip('"').strip("'")
-            if val:
-                buckets[current].append(val)
+        if stripped.startswith("- "):
+            if current is not None:
+                if current_indent is None or indent >= current_indent:
+                    val = stripped[2:].strip().strip('"').strip("'")
+                    if val:
+                        buckets[current].append(val)
+                else:
+                    current = None
+                    current_indent = None
             continue
         if ":" in stripped:
             k, _, rest = stripped.partition(":")
             mapped = key_map.get(k.strip().lower())
             if mapped is not None:
-                current = mapped
                 val = rest.strip()
                 if val.startswith("[") and val.endswith("]"):
-                    buckets[current].extend(
-                        x.strip().strip('"').strip("'") for x in val[1:-1].split(",") if x.strip()
-                    )
+                    for item in val[1:-1].split(","):
+                        cleaned = item.strip().strip('"').strip("'")
+                        if cleaned:
+                            buckets[mapped].append(cleaned)
                     current = None
-            elif not line.startswith((" ", "\t")):
+                    current_indent = None
+                elif val == "" or val.startswith("#"):
+                    current = mapped
+                    current_indent = indent
+                else:
+                    current = None
+                    current_indent = None
+            else:
                 current = None
+                current_indent = None
+            continue
+        if current is not None and indent <= (current_indent or 0):
+            current = None
+            current_indent = None
     return buckets
 
 
@@ -821,7 +858,7 @@ class PawlyApp:
         self.registry = LocalRegistry(workspace)
         self.api_key = api_key
         self.cloud_url = cloud_url
-        self.api_url = (api_url or os.environ.get("PAWLY_API_URL") or DEFAULT_CLOUD_API_URL).strip().rstrip("/")
+        self.api_url = ((api_url or "").strip() or os.environ.get("PAWLY_API_URL", "").strip() or DEFAULT_CLOUD_API_URL).rstrip("/")
         self._client = client
         self.router_profile = router_profile
         self.instructions = instructions

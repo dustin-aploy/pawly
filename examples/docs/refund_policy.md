@@ -4,3 +4,5 @@
 - Unshipped (pending) orders can be cancelled immediately with automatic refund.
 - Refunds over **$200** or irreversible payment charges require explicit user confirmation before execution.
 - Exchange requests for size or color variants do not incur restocking fees.
+
+<!-- [OSS Example] -->

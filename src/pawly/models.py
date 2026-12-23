@@ -58,6 +58,15 @@ class PreparedRequest:
     tier_id: str = ""
     escalated_this_turn: bool = False
 
+    @property
+    def wire_model(self) -> str:
+        """Provider-stripped model id ready for direct OpenAI/Anthropic SDK calls."""
+        if "/" in self.model:
+            prefix, rest = self.model.split("/", 1)
+            if prefix.strip().lower() in _PROVIDER_DEFAULTS and prefix.strip().lower() != "openrouter":
+                return rest.strip()
+        return self.model.strip()
+
 
 # Standard provider transport defaults (keys stay strictly in developer's environment)
 _PROVIDER_DEFAULTS: dict[str, dict[str, str]] = {

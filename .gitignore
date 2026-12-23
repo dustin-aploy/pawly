@@ -18,6 +18,7 @@ venv/
 .ruff_cache/
 
 # Local runtime artifacts
+.pawly/
 *.audit.jsonl
 pawly.audit.jsonl
 

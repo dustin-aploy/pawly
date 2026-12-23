@@ -1,4 +1,4 @@
-"""Standalone unit & ergonomics test suite for `pawly` v0.8.0 (zero monorepo dependencies)."""
+"""Standalone unit & ergonomics test suite for `pawly` v0.8.2 (zero monorepo dependencies)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,19 @@ import pytest
 
 import pawly
 from pawly.cli import main as cli_main
+from pawly.models import PreparedRequest
 from pawly.server import handle_mcp_request
+
+
+def test_prepared_request_wire_model_and_version() -> None:
+    assert pawly.__version__ == "0.8.2"
+    req_openai = PreparedRequest(model="openai/gpt-6-luna", effort="medium", messages=[], tools=[])
+    assert req_openai.model == "openai/gpt-6-luna"
+    assert req_openai.wire_model == "gpt-6-luna"
+    req_openrouter = PreparedRequest(model="openrouter/openai/gpt-6-luna", effort="medium", messages=[], tools=[])
+    assert req_openrouter.wire_model == "openrouter/openai/gpt-6-luna"
+    req_bare = PreparedRequest(model="gpt-6-luna", effort="medium", messages=[], tools=[])
+    assert req_bare.wire_model == "gpt-6-luna"
 
 
 class _MockCloudClient:

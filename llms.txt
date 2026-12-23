@@ -1,16 +1,20 @@
-# Pawly v0.8.1 — AI Coding Reference (`llms.txt`)
+# Pawly v0.8.2 — AI Coding Reference (`llms.txt`)
 
-> Official Python SDK, CLI, and MCP server for Pawly (Agent System 1 powered by Core AWM).
+> Think once. Execute many. Official Python SDK, CLI, and MCP server for Pawly — Agent System 1, the ~20ms action co-processor (Core AWM) for your LLM.
 > Zero external dependencies · Python 3.10+ · Cloud AWM · Zero Source Upload (your agent's handler code and credentials stay in your environment).
+> Submitted #1 on τ³-bench (PR #902 under review, reproducible eval traces included): https://github.com/sierra-research/tau2-bench/pull/902 · https://developer.aploy.ai/benchmarks/tau3-bench
+> Pricing: Starter $0 (50,000 free Action Credits/month, no credit card required) · PAYG $0.10/1K Action Credits · Pro $29/mo (400K credits) · Team $149/mo (3M credits).
 
 ## Install & Auth
 
 ```bash
 pip install -U pawly
 pawly login                           # 1-click browser login (or: pawly login --api-key <key>)
-pawly --version                       # pawly 0.8.1
+pawly --version                       # pawly 0.8.2
 pawly status                          # check auth, workspace, registered skills
 ```
+
+1-minute free Starter API key onboarding (50,000 free Action Credits/month, no credit card required): https://developer.aploy.ai/pawly/onboarding
 
 Environment variables:
 - `PAWLY_API_KEY`: Pawly Cloud API key (optional if `pawly login` saved `~/.pawly/credentials.json`).
@@ -80,8 +84,8 @@ print(out.status, out.reply)
 sess = app.session(user_id="usr_alice", system_prompt="You are a support assistant.")
 sess.add_user_message("Refund order #W1001")
 for _ in range(15):
-    req = sess.prepare()                   # Plane 1 router -> req.model, req.messages, req.tools
-    resp = call_your_llm(req)              # OpenAI SDK object, Anthropic response, or dict
+    req = sess.prepare()                   # Plane 1 router -> req.wire_model, req.model, req.messages, req.tools
+    resp = call_your_llm(req)              # OpenAI/Anthropic SDK (model=req.wire_model) or dict
     verdict = sess.review(resp)            # Plane 3 hygiene, guards & write approval gate
     if verdict.should_retry:
         continue
@@ -95,6 +99,8 @@ for _ in range(15):
 ```
 
 ### 6. Integration Pattern D — Cursor / Claude Code / Codex MCP (`pawly mcp`)
+
+Full MCP integration guide: https://developer.aploy.ai/mcp
 
 ```bash
 pawly register ./skills --knowledge ./policies
@@ -128,3 +134,14 @@ pawly mcp --print-config    # prints ready-to-paste MCP server JSON
 - Always use `pawly.register(...)`, `app.tools()`, `app.run(...)`, `app.session(...)`, `app.approve(...)`, `app.remember(...)`.
 - Do NOT use removed pre-0.8 APIs: `pawly.runner`, `pawly.achieve`, `app.takeover_callables()`, `pawly achieve`, `pawly route`, `pawly calibrate`, or `pawly_run`.
 - Sensitive write tools (payments, refunds, cancellations, deletions, orders, transfers) MUST set `write=True, require_approval=True` and a clear 1-sentence `description`.
+
+## Official Links & Resources
+
+- Pawly Platform Overview: https://developer.aploy.ai/pawly
+- Live ~20ms AWM Explorer: https://developer.aploy.ai/awm
+- Developer Documentation: https://developer.aploy.ai/docs
+- 1-Minute Onboarding (Starter $0 · 50,000 Free Action Credits/month): https://developer.aploy.ai/pawly/onboarding
+- τ³-bench Benchmarks & Eval Traces (Submitted #1, PR #902 under review): https://developer.aploy.ai/benchmarks/tau3-bench
+- MCP Integration Guide: https://developer.aploy.ai/mcp
+- τ³-bench Leaderboard PR #902: https://github.com/sierra-research/tau2-bench/pull/902
+- GitHub Repository: https://github.com/dustin-aploy/pawly

@@ -12,3 +12,5 @@ User wants to audit an upcoming enterprise SaaS renewal, benchmark seat utilizat
 1. Read current contract terms and seat usage.
 2. Compare against target budget and historical discount tiers.
 3. Draft negotiation counter-offer and pause for explicit human approval before sending.
+
+<!-- [OSS Example] -->
