@@ -2,6 +2,12 @@
 
 All notable changes to `pawly` are documented in this file.
 
+## [0.8.4] - 2026-12-25
+
+### CLI Post-Login Funnel & Loopback Framing
+- Added explicit `Content-Length`, `Connection: close`, `Access-Control-Allow-Headers: Accept, Content-Type`, JSON response support (`Accept: application/json` / `?format=json`), and a brief `0.35s` graceful shutdown delay on the `pawly login` loopback callback server so browsers reliably confirm `200 OK` without premature TCP resets.
+- Replaced raw JSON output on `pawly login` with a human-friendly authenticated summary and guided next steps (`pawly status`, `pawly mcp --print-config`, `pawly register`, `pawly run`), while adding `--json` for scripting.
+
 ## [0.8.3] - 2026-12-25
 
 ### CLI Auth & Reliability

@@ -1,4 +1,4 @@
-"""Pawly — Agent System 1 Python SDK, CLI & MCP Client (v0.8.3, zero dependencies).
+"""Pawly — Agent System 1 Python SDK, CLI & MCP Client (v0.8.4, zero dependencies).
 
 Quickstart:
     import pawly
@@ -34,12 +34,12 @@ from typing import Any
 
 _VERSION_FILE = Path(__file__).resolve().parents[2] / "VERSION"
 if _VERSION_FILE.is_file():
-    __version__ = _VERSION_FILE.read_text(encoding="utf-8").strip() or "0.8.3"
+    __version__ = _VERSION_FILE.read_text(encoding="utf-8").strip() or "0.8.4"
 else:
     try:
         __version__ = _pkg_version("pawly")
     except PackageNotFoundError:  # pragma: no cover - source checkout fallback
-        __version__ = "0.8.3"
+        __version__ = "0.8.4"
 
 from .app import (
     PawlyApp,
@@ -236,7 +236,7 @@ def __getattr__(name: str) -> Any:
                     return _FallbackScoringPolicyUnavailableError
                 raise AttributeError(
                     f"module 'pawly' legacy symbol {name!r} requires the monorepo compatibility modules; "
-                    "use the v0.8.3 API (pawly.register, app.tools, app.run, app.session)."
+                    "use the v0.8.4 API (pawly.register, app.tools, app.run, app.session)."
                 ) from exc
             raise
         value = getattr(mod, attr_name)

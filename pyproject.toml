@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pawly"
-version = "0.8.3"
+version = "0.8.4"
 description = "Think once. Execute many. Pawly — Agent System 1 (~20ms action co-processor) Python SDK, CLI & MCP server (zero dependencies)."
 readme = "PYPI_README.md"
 license = { text = "Apache-2.0" }

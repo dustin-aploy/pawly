@@ -1,4 +1,4 @@
-"""Unified Pawly CLI (`pawly` v0.8.3 — Leaderboard Cloud Engine, Local Hands)."""
+"""Unified Pawly CLI (`pawly` v0.8.4 — Leaderboard Cloud Engine, Local Hands)."""
 
 from __future__ import annotations
 
@@ -29,10 +29,36 @@ def _print_json(data: Any) -> None:
     print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
 
 
+def _print_login_next_steps(cloud_url: str) -> None:
+    base = cloud_url.rstrip("/")
+    print("")
+    print("Next steps (choose one):")
+    print("  1. Verify status:    pawly status")
+    print("  2. Connect MCP:      pawly mcp --print-config   (Cursor / Claude Code / Codex)")
+    print("  3. Register skills:  pawly register ./skills --knowledge ./policies")
+    print('  4. Test a run:       pawly run "Check order #ORD-4821 and refund if delivered"')
+    print("")
+    print(f"Dashboard: {base}/agent/overview")
+
+
 def _cmd_login(args: argparse.Namespace) -> int:
+    as_json = bool(getattr(args, "json", False))
     if args.api_key:
-        path = save_credentials(args.api_key, cloud_url=args.cloud_url)
-        print(f"Saved Pawly API key ({mask_api_key(args.api_key)}) to {path}")
+        cloud_url = resolve_cloud_url(args.cloud_url)
+        path = save_credentials(args.api_key, cloud_url=cloud_url)
+        masked = mask_api_key(args.api_key)
+        if as_json:
+            _print_json(
+                {
+                    "status": "authenticated",
+                    "api_key_masked": masked,
+                    "cloud_url": cloud_url,
+                    "credentials_path": str(path),
+                }
+            )
+        else:
+            print(f"✓ Saved Pawly API key ({masked}) to {path}")
+            _print_login_next_steps(cloud_url)
         return 0
     print("Opening browser for Pawly Cloud authorization...")
     info = run_browser_login(
@@ -40,7 +66,14 @@ def _cmd_login(args: argparse.Namespace) -> int:
         open_browser=not args.no_browser,
         on_url_ready=lambda url: print(f"Authorization URL: {url}"),
     )
-    _print_json(info)
+    if as_json:
+        _print_json(info)
+    else:
+        print("✓ Pawly CLI authenticated!")
+        print(f"  Account:     {info.get('email') or 'developer'}")
+        print(f"  Project:     {info.get('project') or 'Pawly CLI Project'}")
+        print(f"  Credentials: {info.get('credentials_path')} ({info.get('api_key_masked')})")
+        _print_login_next_steps(str(info.get("cloud_url") or resolve_cloud_url(args.cloud_url)))
     return 0
 
 
@@ -217,6 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_login = sub.add_parser("login", help="Authenticate with Pawly Cloud")
     p_login.add_argument("--api-key", dest="api_key", default=None, help="Save API key directly without browser")
     p_login.add_argument("--no-browser", action="store_true", help="Print URL instead of launching browser")
+    p_login.add_argument("--json", action="store_true", help="Print machine-readable JSON output")
     p_login.set_defaults(func=_cmd_login)
 
     p_logout = sub.add_parser("logout", help="Remove locally stored Pawly Cloud credentials")

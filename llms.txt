@@ -1,4 +1,4 @@
-# Pawly v0.8.3 — AI Coding Reference (`llms.txt`)
+# Pawly v0.8.4 — AI Coding Reference (`llms.txt`)
 
 > Think once. Execute many. Official Python SDK, CLI, and MCP server for Pawly — Agent System 1, the ~20ms action co-processor (Core AWM) for your LLM.
 > Zero external dependencies · Python 3.10+ · 50%+ lower System 2 spend · 2.7× faster end-to-end · Zero Source Upload (your agent's handler code and credentials stay in your environment).
@@ -10,7 +10,7 @@
 ```bash
 pip install -U pawly
 pawly login                           # 1-click browser login (or: pawly login --api-key <key>)
-pawly --version                       # pawly 0.8.3
+pawly --version                       # pawly 0.8.4
 pawly status                          # check auth, workspace, registered skills
 ```
 

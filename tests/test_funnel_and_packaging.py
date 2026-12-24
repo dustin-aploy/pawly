@@ -447,11 +447,28 @@ def test_run_browser_login_default_timeout_and_pna_headers(
         assert opt_resp.headers.get("Access-Control-Allow-Private-Network") == "true"
 
     full_callback = f"{callback_url}?{urllib.parse.urlencode({'state': state, 'api_key': 'pawly_test_cli_key_123'})}"
-    with urllib.request.urlopen(full_callback, timeout=5.0) as get_resp:
+    json_req = urllib.request.Request(full_callback, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(json_req, timeout=5.0) as get_resp:
         assert get_resp.status == 200
         assert get_resp.headers.get("Access-Control-Allow-Private-Network") == "true"
+        assert get_resp.headers.get("Content-Length") is not None
+        assert "application/json" in (get_resp.headers.get("Content-Type") or "")
+        body = json.loads(get_resp.read().decode("utf-8"))
+        assert body["status"] == "authenticated"
 
     thread.join(timeout=5.0)
     assert not error_holder
     assert result_holder["status"] == "authenticated"
+
+
+def test_cli_login_prints_next_steps_guidance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PAWLY_HOME", str(tmp_path / ".pawly_home"))
+    assert cli_main(["login", "--api-key", "pawly_test_guidance_key_1234"]) == 0
+    out = capsys.readouterr().out
+    assert "Next steps" in out
+    assert "pawly status" in out
+    assert "pawly mcp --print-config" in out
+
 

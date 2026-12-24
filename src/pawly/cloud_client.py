@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import secrets
 import threading
+import time
 from typing import Any
 from urllib import error as urllib_error
 from urllib import parse as urllib_parse
@@ -304,7 +305,7 @@ class CloudAWMClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "pawly-sdk/0.8.3",
+            "User-Agent": "pawly-sdk/0.8.4",
         }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -399,7 +400,7 @@ class CloudAWMClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "pawly-sdk/0.8.3",
+            "User-Agent": "pawly-sdk/0.8.4",
             "Authorization": f"Bearer {self.api_key}",
             "X-Pawly-Key": self.api_key,
         }
@@ -481,7 +482,7 @@ class CloudAWMClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.3",
+                "User-Agent": "pawly-sdk/0.8.4",
             },
             method="POST",
         )
@@ -523,7 +524,7 @@ class CloudAWMClient:
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.3",
+                "User-Agent": "pawly-sdk/0.8.4",
             },
             method="POST",
         )
@@ -568,7 +569,7 @@ class CloudAWMClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.3",
+                "User-Agent": "pawly-sdk/0.8.4",
             },
             method="POST",
         )
@@ -779,17 +780,22 @@ def run_browser_login(
         def _send_cors_headers(self) -> None:
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Accept, Content-Type")
             self.send_header("Access-Control-Allow-Private-Network", "true")
 
         def do_OPTIONS(self) -> None:  # noqa: N802
             self.send_response(204)
             self._send_cors_headers()
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
             self.end_headers()
 
         def do_GET(self) -> None:
             parsed = urllib_parse.urlparse(self.path)
             if parsed.path != "/callback":
                 self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.send_header("Connection", "close")
                 self.end_headers()
                 return
             qs = urllib_parse.parse_qs(parsed.query)
@@ -799,11 +805,15 @@ def run_browser_login(
             project = (qs.get("project") or [""])[0].strip() or None
 
             if got_state != state or not api_key:
+                body = b"Invalid state or missing api_key."
                 self.send_response(400)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self._send_cors_headers()
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "close")
                 self.end_headers()
-                self.wfile.write(b"Invalid state or missing api_key.")
+                self.wfile.write(body)
+                self.wfile.flush()
                 return
 
             cred_path = save_credentials(api_key, email=email, project=project, cloud_url=base_url)
@@ -817,11 +827,22 @@ def run_browser_login(
                     "credentials_path": str(cred_path),
                 }
             )
+            wants_json = qs.get("format") == ["json"] or "application/json" in (
+                self.headers.get("Accept") or ""
+            ).lower()
+            if wants_json:
+                content_type = "application/json; charset=utf-8"
+                body = json.dumps(result_box).encode("utf-8")
+            else:
+                content_type = "text/html; charset=utf-8"
+                body = _CALLBACK_HTML.encode("utf-8")
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self._send_cors_headers()
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(_CALLBACK_HTML.encode("utf-8"))
+            self.wfile.write(body)
             self.wfile.flush()
             done_event.set()
 
@@ -843,6 +864,7 @@ def run_browser_login(
             raise TimeoutError(
                 f"Timed out waiting for browser authorization. Open {auth_url} or run `pawly login --api-key <key>`."
             )
+        time.sleep(0.35)
         return result_box
     finally:
         server.shutdown()
