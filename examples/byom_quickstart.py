@@ -1,4 +1,4 @@
-"""[OSS Example] Unified Pawly SDK Quickstart — Skills, Knowledge Base, BYOM Pool & Write Approval.
+"""[OSS Example] Unified Pawly SDK Quickstart — Skills, Knowledge Base, BYOM Pool & Risk Gate.
 
 Prerequisites for live execution:
     1. pip install -U pawly && pawly login
@@ -82,7 +82,7 @@ def main() -> None:
         print("  3. Re-run `python3 examples/byom_quickstart.py`")
         return
 
-    # Step 2: Run end-to-end (Plane 1 routing + Plane 2 contracts + Plane 3 0-LLM chains & write gate)
+    # Step 2: Run end-to-end (Plane 1 routing + Plane 2 contracts + Plane 3 0-LLM chains & Risk Gate)
     out = app.run(
         "Check alice@example.com's delivered order #W1001 against our refund policy and issue a refund",
         user_id="usr_alice",
@@ -90,7 +90,7 @@ def main() -> None:
     )
     print("\nTurn 1:", out.status, "|", out.reply)
 
-    # Step 3: If Pawly paused at the sensitive write gate, confirm with the user and resume
+    # Step 3: If Pawly Risk Gate paused the action or reply, confirm with the user and resume
     if out.needs_approval and out.approval is not None:
         print("Pending approval:", json.dumps(out.approval.to_dict(), indent=2))
         final = app.approve(out.approval.id, approved=True)

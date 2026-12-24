@@ -2,7 +2,7 @@
 
 Every registered tool is exposed directly to your Agent LLM wrapped with:
   - Pawly Cloud Plane 2 Static Tool Contracts (0-byte prompt invasion, ~94.5% KV cache hit)
-  - Pawly Cloud Plane 3 Pre-Call Hygiene, Duplicate-Write / Payment Guards, 0-LLM Instant Chaining & Write Gates
+  - Pawly Cloud Plane 3 Pre-Call Hygiene, Duplicate-Write / Payment Guards, 0-LLM Instant Chaining & Risk Gate
 
 Prerequisites:
     pip install -U pawly langgraph langchain-openai

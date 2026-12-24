@@ -34,7 +34,7 @@ def _mcp_tool_list(app: PawlyApp, session_id: str) -> list[dict[str, Any]]:
         tools.append(
             {
                 "name": "pawly_approve",
-                "description": "Confirm or decline a paused sensitive write action returned by a Pawly write gate.",
+                "description": "Confirm or decline a paused action or reply flagged by Pawly Risk Gate.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {

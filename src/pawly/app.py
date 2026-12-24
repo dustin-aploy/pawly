@@ -146,6 +146,7 @@ class PendingApproval:
     arguments: dict[str, Any] = field(default_factory=dict)
     reason: str = ""
     session_id: str = ""
+    kind: str = "action"  # "action" | "reply"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -163,6 +164,7 @@ class ReviewVerdict:
     tool_calls: list[ToolCallItem] = field(default_factory=list)
     approval: PendingApproval | None = None
     guard_event: dict[str, Any] | None = None
+    risk_gate: dict[str, Any] | None = None
 
 
 @dataclass(slots=True)
@@ -173,6 +175,7 @@ class RunOutcome:
     approval: PendingApproval | None = None
     executed_steps: list[dict[str, Any]] = field(default_factory=list)
     stats: dict[str, Any] = field(default_factory=dict)
+    risk_gate: dict[str, Any] | None = None
 
     @property
     def needs_approval(self) -> bool:
@@ -187,6 +190,7 @@ class RunOutcome:
             "approval": self.approval.to_dict() if self.approval else None,
             "executed_steps": list(self.executed_steps),
             "stats": dict(self.stats),
+            "risk_gate": self.risk_gate,
         }
 
 
@@ -453,7 +457,7 @@ class PawlySession:
         )
 
     def review(self, response: Any, *, enforce_approval: bool = True) -> ReviewVerdict:
-        """Plane 3A + 3B: Validate LLM output via Pawly Cloud (pre-call hygiene, safety guards, write approval)."""
+        """Plane 3A + 3B: Validate LLM output via Pawly Cloud (pre-call hygiene, safety guards, Risk Gate)."""
         content, tool_calls, usage = _extract_llm_response_parts(response)
         resp = self.app._cloud_client().review_turn(
             self.session_id,
@@ -464,6 +468,8 @@ class PawlySession:
             api_url=self.app.api_url,
         )
         verdict = str(resp.get("verdict") or "final")
+        risk_gate = resp.get("risk_gate") if isinstance(resp.get("risk_gate"), Mapping) else None
+        rg_dict = dict(risk_gate) if risk_gate is not None else None
         parsed_calls = [
             ToolCallItem(
                 id=str(c["id"]),
@@ -481,6 +487,7 @@ class PawlySession:
                 arguments=dict(pa.get("arguments") or {}),
                 reason=str(pa.get("reason") or ""),
                 session_id=self.session_id,
+                kind=str(pa.get("kind") or ("reply" if str(pa["tool"]) == "agent_reply" else "action")),
             )
             if isinstance(pa, Mapping)
             else None
@@ -495,10 +502,11 @@ class PawlySession:
                 guard_hint=hint,
                 reply=content,
                 guard_event=resp.get("guard_event"),
+                risk_gate=rg_dict,
             )
         if verdict == "final":
             self.messages.append({"role": "assistant", "content": content})
-            return ReviewVerdict(verdict="final", is_final=True, reply=content)
+            return ReviewVerdict(verdict="final", is_final=True, reply=content, risk_gate=rg_dict)
         if verdict == "blocked":
             return ReviewVerdict(
                 verdict="blocked",
@@ -506,9 +514,11 @@ class PawlySession:
                 guard_hint=str(resp.get("guard_hint") or ""),
                 reply=content,
                 tool_calls=parsed_calls,
+                guard_event=resp.get("guard_event"),
+                risk_gate=rg_dict,
             )
         if verdict == "needs_approval":
-            # Execute any safe preceding calls before pausing on the write approval
+            # Execute any safe preceding calls before pausing on Risk Gate
             if parsed_calls:
                 self.messages.append(
                     {
@@ -523,6 +533,8 @@ class PawlySession:
                 reply=content,
                 tool_calls=parsed_calls,
                 approval=approval,
+                guard_event=resp.get("guard_event"),
+                risk_gate=rg_dict,
             )
         # verdict == "execute"
         self.messages.append(
@@ -537,6 +549,7 @@ class PawlySession:
             reply=content,
             tool_calls=parsed_calls,
             guard_event=resp.get("guard_event"),
+            risk_gate=rg_dict,
         )
 
     def _exec_one_local(self, tc: ToolCallItem, *, approved: bool = False) -> str:
@@ -655,7 +668,7 @@ class PawlySession:
         approved: bool = True,
         arguments: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        """Resolve a paused sensitive write via Pawly Cloud and execute locally if approved."""
+        """Resolve a paused Risk Gate intervention (action or reply) via Pawly Cloud."""
         res = self.app._cloud_client().approve_action(
             self.session_id,
             approval_id=approval_id,
@@ -664,7 +677,20 @@ class PawlySession:
             api_url=self.app.api_url,
         )
         tname = str(res.get("tool") or "")
+        item_kind = str(res.get("kind") or ("reply" if tname == "agent_reply" else "action"))
         call_id = str(res.get("call_id") or f"call_apr_{uuid4().hex[:8]}")
+        if item_kind == "reply":
+            if approved:
+                reply_text = str(res.get("reply") or "")
+                self.messages.append({"role": "assistant", "content": reply_text})
+                return [{"tool": tname, "kind": "reply", "status": "approved", "reply": reply_text}]
+            self.messages.append(
+                {
+                    "role": "assistant",
+                    "content": "Paused at Pawly Risk Gate — conversation handed off for human review.",
+                }
+            )
+            return []
         if not approved:
             self.messages.append(
                 {
@@ -678,7 +704,7 @@ class PawlySession:
                     "role": "tool",
                     "tool_call_id": call_id,
                     "name": tname,
-                    "content": json.dumps({"status": "declined_by_user", "message": "User declined this write action."}),
+                    "content": json.dumps({"status": "declined_by_user", "message": "User declined this action at Risk Gate."}),
                 }
             )
             return []
@@ -1143,6 +1169,7 @@ class PawlyApp:
                     session_id=sess.session_id,
                     executed_steps=list(sess.executed_steps),
                     stats=sess.stats(),
+                    risk_gate=verdict.risk_gate,
                 )
             if verdict.is_final:
                 return RunOutcome(
@@ -1151,6 +1178,7 @@ class PawlyApp:
                     session_id=sess.session_id,
                     executed_steps=list(sess.executed_steps),
                     stats=sess.stats(),
+                    risk_gate=verdict.risk_gate,
                 )
             if verdict.tool_calls:
                 sess.run_tools(verdict.tool_calls, approved=False)
@@ -1164,6 +1192,7 @@ class PawlyApp:
                     approval=verdict.approval,
                     executed_steps=list(sess.executed_steps),
                     stats=sess.stats(),
+                    risk_gate=verdict.risk_gate,
                 )
         return RunOutcome(
             status="max_turns",
@@ -1314,7 +1343,7 @@ class PawlyApp:
                         return {
                             "status": "needs_approval",
                             "approval": verdict.approval.to_dict(),
-                            "message": f"Paused at Pawly Write Gate: confirm with user and call app.approve('{verdict.approval.id}', approved=True).",
+                            "message": f"Paused at Pawly Risk Gate: confirm with user and call app.approve('{verdict.approval.id}', approved=True).",
                         }
                     out = sess.run_tools(verdict.tool_calls, approved=False)
                     return out[-1]["result"] if len(out) == 1 else {"executed": out}

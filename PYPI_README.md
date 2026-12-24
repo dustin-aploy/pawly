@@ -1,13 +1,12 @@
 # pawly
 
-**Think once. Execute many.** Official Python SDK, CLI, and MCP server for **Pawly** — **Agent System 1**, the **~20ms action co-processor** (Core Action World Model) for your LLM.
+**Think once. Execute many.** Python SDK, CLI, and MCP server for **Pawly** — Agent System 1, a `~20ms` action co-processor (Action World Model) for LLM agents.
 
-Your LLM is System 2 (the reasoning CPU). Pawly is System 1 (the ~20ms action co-processor) — stop waking a flagship model on every routine tool step, cut LLM API spend up to 8×, and run 2.7× faster with 0-byte prompt invasion.
-
-- **Zero external dependencies** · Pure Python 3.10+ · Typed (`py.typed`)
-- **Cloud AWM · Zero Source Upload**: only lightweight tool schemas and session turns are sent to Pawly Cloud; your agent's handler source code, local data, and BYOM LLM keys stay in your environment.
-- **Direct full-tool visibility**: wraps every registered tool with Plane-2 Static Tool Contracts (0-byte system-prompt invasion) and Plane-3 Guards (pre-call hygiene, duplicate-write/payment guards, 0-LLM instant read chaining, and explicit human write approval gates).
-- **Submitted #1 on τ³-bench ([PR #902 under review](https://github.com/sierra-research/tau2-bench/pull/902), reproducible eval traces included)** — see the [full benchmark & eval trace breakdown](https://developer.aploy.ai/benchmarks/tau3-bench).
+- **Zero external dependencies** · Pure Python 3.10+ · Inline types (`py.typed`)
+- **Local execution & privacy**: handler source code, local data, and BYOM LLM API keys stay in your environment; only lightweight tool schemas and session turns are sent to the hosted AWM backend.
+- **0-byte prompt delta**: wraps registered tools directly with static contracts (`Plane 2`) and deterministic guards (`Plane 3`: pre-call hygiene, duplicate-write/payment checks, `0-LLM` read chaining, a model-driven Risk Gate calibrated by user habits to pause or hand over risky actions and replies).
+- **50%+ lower LLM API spend & 2.7× faster end-to-end**: cache-locked BYOM routing + `~20ms` read chaining cut 5-step workflows from `5.0` to `1.8` LLM calls (Core-3 `$47.1` → `$5.9` single-model / `$22.6` BYOM pool).
+- **Submitted #1 on τ³-bench ([PR #902 under review](https://github.com/sierra-research/tau2-bench/pull/902), reproducible eval traces included)** — see the [evaluation breakdown](https://developer.aploy.ai/benchmarks/tau3-bench).
 
 ## Installation
 
@@ -15,13 +14,13 @@ Your LLM is System 2 (the reasoning CPU). Pawly is System 1 (the ~20ms action co
 pip install pawly
 ```
 
-Authenticate once with Pawly Cloud (**Starter $0** — **50,000 free Action Credits/month**, no credit card required · **PAYG $0.10/1K** Action Credits · **Pro $29/mo** (`400K` credits) · **Team $149/mo** (`3M` credits) — or [get your free API key in 1 minute](https://developer.aploy.ai/pawly/onboarding)):
+Authenticate with the hosted AWM backend (includes `50,000 free Action Credits/month`, no card required; or generate an API key at [API key setup](https://developer.aploy.ai/pawly/onboarding)):
 
 ```bash
 pawly login
 ```
 
-Or pass an API key directly via `pawly login --api-key <key>` or `export PAWLY_API_KEY=<key>`.
+Or pass a key directly via `pawly login --api-key <key>` or `export PAWLY_API_KEY=<key>`.
 
 ## Quickstart
 
@@ -51,12 +50,12 @@ app = pawly.register(
 
 agent = create_react_agent(
     model="openai:gpt-6-luna",
-    tools=app.tools(user_id="usr_alice"),         # Every tool wrapped with Plane-2 Contracts + Plane-3 Guards
+    tools=app.tools(user_id="usr_alice"),
     prompt="You are a helpful customer support assistant.",
 )
 ```
 
-When a sensitive write tool pauses at the Pawly Write Gate, it returns `{"status": "needs_approval", "approval": {"id": "apr_..."}}`. After confirming with the user, execute it locally:
+When a write tool pauses for confirmation, it returns `{"status": "needs_approval", "approval": {"id": "apr_..."}}`. Execute the local handler after confirmation:
 
 ```python
 out = app.approve(approval_id, approved=True)
@@ -64,7 +63,7 @@ out = app.approve(approval_id, approved=True)
 
 ### 2. Managed Multi-Turn Execution (`app.run()`)
 
-Bring Your Own Models (BYOM) from OpenAI, Anthropic, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama, or vLLM using standard provider environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.):
+Bring your own models from OpenAI, Anthropic, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama, or vLLM using standard environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.):
 
 ```python
 app = pawly.register(
@@ -88,7 +87,7 @@ sess.add_user_message("Check order #W1001 and refund it if eligible.")
 for _ in range(15):
     req = sess.prepare()                   # Plane 1 router -> req.wire_model, req.messages, req.tools
     resp = call_your_llm(req)              # OpenAI/Anthropic SDK (model=req.wire_model) or dict
-    verdict = sess.review(resp)            # Plane 3 hygiene, guards & write approval gate
+    verdict = sess.review(resp)            # Plane 3 hygiene, guards & model-driven Risk Gate (actions & replies)
     if verdict.should_retry:
         continue
     if verdict.tool_calls:
@@ -103,7 +102,7 @@ for _ in range(15):
 
 ### 4. Cursor, Claude Code & Codex MCP Server (`pawly mcp`)
 
-Register local skills and policies once (persisted to `.pawly/`), then print or paste the MCP configuration (see the full [Pawly MCP Guide](https://developer.aploy.ai/mcp)):
+Register local skills and policies (persisted to `.pawly/`), then print the client configuration (see the [MCP Integration Guide](https://developer.aploy.ai/mcp)):
 
 ```bash
 pawly register ./skills --knowledge ./policies
@@ -121,6 +120,18 @@ pawly mcp --print-config
 }
 ```
 
+## Cost Savings
+
+Pawly cuts LLM API spend by **50%+** with zero system-prompt changes (avg `1.8` LLM calls, down from `5` per workflow, `94.5%` KV-cache hit):
+
+| Setup (per 1,000 solved tasks) | All-4 Avg | Core-3 Avg | Core-3 LLM Cost | All-4 LLM Cost |
+| --- | --- | --- | --- | --- |
+| Bare `gpt-6.1-sol` (baseline) | 70.8% | 81.0% | `$47.1` (baseline) | `$148.5` (baseline) |
+| `BYOM Pool + Pawly Router` | **79.4%** (+8.6pp) | **88.4%** (+7.4pp) | **`$22.6` (-52%)** | **`$110.6` (-26%)** |
+| `gpt-6-luna + Pawly` (single model) | **69.5%** | **82.7%** (+1.7pp) | **`$5.9` (-87%)** | **`$18.2` (-87%)** |
+
+Real trace (Retail #77 — exchange + PayPal refund): Bare `gpt-6.1-sol` `$0.0121` (9 calls, `31.2s`) vs Pawly `$0.00083` LLM (**`-93%`**) + `$0.00050` Pawly credits = **`$0.0013` all-in (`-89%` total, `17.3s` / `1.8×` faster)**.
+
 ## CLI Reference
 
 | Command | Description |
@@ -129,28 +140,28 @@ pawly mcp --print-config
 | `pawly login` / `pawly logout` | Sign in via browser or `--api-key`, or clear local credentials |
 | `pawly status` *(alias: `whoami`)* | Inspect authentication, workspace, and registered skill count |
 | `pawly register ./skills --knowledge ./policies` | Validate and register local skills (`.py`, OpenAPI, MCP, `SKILL.md`, Pawprint) and KB docs |
-| `pawly list` | List locally registered skills, approval gates, and mounted KB documents |
-| `pawly doctor` *(alias: `validate`)* | Validate skills against the Pawly Skill Contract (`--strict` for CI) |
+| `pawly list` | List locally registered skills, Risk Gate rules, and mounted KB documents |
+| `pawly doctor` *(alias: `validate`)* | Validate skills against the 6-rule Skill Contract (`--strict` for CI) |
 | `pawly run "<task>" --user-id u1` | Execute a multi-step task end-to-end with BYOM models |
 | `pawly mcp [--print-config]` | Launch the MCP JSON-RPC 2.0 stdio server (or print client JSON config) |
-| `pawly models` | List 30+ pre-calibrated BYOM model profiles |
-| `pawly memory list\|set\|delete\|clear --user-id u1` | Manage persistent cross-session user preferences |
+| `pawly models` | List pre-calibrated BYOM model profiles |
+| `pawly memory list\|set\|delete\|clear --user-id u1` | Manage per-user preferences |
 
 ## AI Coding Support
 
 - Ships PEP 561 inline type annotations (`py.typed`) for Cursor, VS Code/Pylance, Pyright, and Mypy.
-- Machine-readable API specification available in [`llms.txt`](https://raw.githubusercontent.com/dustin-aploy/pawly/main/llms.txt).
-- Run `pawly mcp --print-config` to generate a ready-to-paste MCP server block.
+- Machine-readable API specification: [`llms.txt`](https://raw.githubusercontent.com/dustin-aploy/pawly/main/llms.txt).
+- Run `pawly mcp --print-config` to generate a ready-to-paste MCP server config.
 
 ## Links
 
-- **Pawly Cloud & Overview**: https://developer.aploy.ai/pawly
-- **Live ~20ms AWM Explorer**: https://developer.aploy.ai/awm
-- **1-Minute Onboarding (Starter $0 · 50,000 Free Action Credits/mo)**: https://developer.aploy.ai/pawly/onboarding
-- **Developer Documentation**: https://developer.aploy.ai/docs
-- **τ³-bench Benchmarks (PR #902 under review)**: https://developer.aploy.ai/benchmarks/tau3-bench
-- **MCP Integration Guide**: https://developer.aploy.ai/mcp
 - **Source Code & Examples**: https://github.com/dustin-aploy/pawly
 - **Issue Tracker**: https://github.com/dustin-aploy/pawly/issues
 - **Changelog**: https://github.com/dustin-aploy/pawly/blob/main/CHANGELOG.md
+- **Documentation**: https://developer.aploy.ai/docs
+- **Interactive AWM Explorer**: https://developer.aploy.ai/awm
+- **API Key Setup**: https://developer.aploy.ai/pawly/onboarding
+- **τ³-bench Evaluation (PR #902 under review)**: https://developer.aploy.ai/benchmarks/tau3-bench
+- **MCP Integration Guide**: https://developer.aploy.ai/mcp
+- **Platform Overview**: https://developer.aploy.ai/pawly
 - **License**: Apache-2.0

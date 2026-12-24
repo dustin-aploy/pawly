@@ -2,7 +2,7 @@
 
 Use `app.session()` when you own the LLM client loop directly and want full
 Plane 1 (BYOM Compute Routing) + Plane 2 (Static Tool Contracts) + Plane 3
-(Guards, 0-LLM Instant Read Chaining, Arithmetic Digests & Write Approval Gates).
+(Guards, 0-LLM Instant Read Chaining, Arithmetic Digests & Model-Driven Risk Gate).
 
 Prerequisites:
     pip install -U pawly openai
@@ -70,7 +70,7 @@ def run_custom_openai_loop(task: str, *, user_id: str = "usr_alice") -> str:
             tools=req.tools,
         )
 
-        # Plane 3A + 3B: pre-call hygiene, duplicate-write / payment / safety guards & write approval gate
+        # Plane 3A + 3B: pre-call hygiene, duplicate-write / payment / safety guards & model-driven Risk Gate
         verdict = sess.review(resp)
         if verdict.should_retry:
             continue
