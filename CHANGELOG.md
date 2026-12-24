@@ -2,6 +2,12 @@
 
 All notable changes to `pawly` are documented in this file.
 
+## [0.8.3] - 2026-12-25
+
+### CLI Auth & Reliability
+- Extended `pawly login` browser loopback timeout from 180s to 600s (10 minutes).
+- Added CORS and Private Network Access (`Access-Control-Allow-Private-Network: true`, `OPTIONS` preflight) headers plus explicit response flushing on the local `127.0.0.1` callback server for reliable browser handoff.
+
 ## [0.8.2] - 2026-12-24
 
 ### Ergonomics & Alignment

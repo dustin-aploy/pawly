@@ -400,3 +400,58 @@ def test_cli_doctor_and_validate_strict_mode(
         tmp_cfg.write_text("\n".join(lines) + "\n", encoding="utf-8")
         assert cli_main(["doctor", "--strict", "--config", str(tmp_cfg)]) == 0
         _ = capsys.readouterr()
+
+
+def test_run_browser_login_default_timeout_and_pna_headers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import inspect
+    import urllib.parse
+    import urllib.request
+    from pawly.cloud_client import run_browser_login
+
+    monkeypatch.setenv("PAWLY_HOME", str(tmp_path / ".pawly_home"))
+
+    sig = inspect.signature(run_browser_login)
+    assert sig.parameters["timeout"].default >= 600.0
+
+    captured_url: list[str] = []
+    ready = threading.Event()
+
+    def _on_url(url: str) -> None:
+        captured_url.append(url)
+        ready.set()
+
+    result_holder: dict[str, Any] = {}
+    error_holder: list[BaseException] = []
+
+    def _run() -> None:
+        try:
+            result_holder.update(
+                run_browser_login(timeout=10.0, open_browser=False, on_url_ready=_on_url)
+            )
+        except BaseException as exc:  # noqa: BLE001
+            error_holder.append(exc)
+
+    thread = threading.Thread(target=_run, daemon=True)
+    thread.start()
+    assert ready.wait(timeout=5.0)
+
+    outer_qs = urllib.parse.parse_qs(urllib.parse.urlparse(captured_url[0]).query)
+    callback_url = outer_qs["callback"][0]
+    state = outer_qs["state"][0]
+
+    options_req = urllib.request.Request(callback_url, method="OPTIONS")
+    with urllib.request.urlopen(options_req, timeout=5.0) as opt_resp:
+        assert opt_resp.status == 204
+        assert opt_resp.headers.get("Access-Control-Allow-Private-Network") == "true"
+
+    full_callback = f"{callback_url}?{urllib.parse.urlencode({'state': state, 'api_key': 'pawly_test_cli_key_123'})}"
+    with urllib.request.urlopen(full_callback, timeout=5.0) as get_resp:
+        assert get_resp.status == 200
+        assert get_resp.headers.get("Access-Control-Allow-Private-Network") == "true"
+
+    thread.join(timeout=5.0)
+    assert not error_holder
+    assert result_holder["status"] == "authenticated"
+

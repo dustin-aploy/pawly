@@ -7,7 +7,7 @@
 <p>
   <strong>Think once. Execute many.</strong><br />
   Agent System 1 — a <code>~20ms</code> action co-processor (Action World Model) for LLM agents.<br />
-  Zero external dependencies · 0-byte prompt delta · 50%+ lower LLM API spend · local tool execution.
+  Zero external dependencies · 0-byte prompt delta · 50%+ lower System 2 spend · local tool execution.
 </p>
 
 <p>
@@ -50,8 +50,8 @@ Pawly separates **reasoning** from **action execution**:
 | Concern | Raw Agent Loop | With Pawly |
 | :--- | :--- | :--- |
 | **Tool contracts** | Long SOP prompts stuffed into every turn | Static tool wrappers — **0-byte prompt delta** & ~94.5% KV-cache hit |
-| **Multi-step latency** | LLM round-trip between every lookup (`2.75s`/step incl. LLM) | `~20ms` Core AWM read-chaining — **2.7× faster end-to-end** (`1.02s`/step incl. LLM) |
-| **Model spend & caching** | Overpay frontier models on simple lookups or thrash prefix cache | Cache-locked BYOM router commits early and escalates only when needed (`50%+` lower LLM API spend) |
+| **Multi-step latency** | System 2 round-trip between every lookup (`2.75s`/step incl. System 2) | `~20ms` Core AWM read-chaining — **2.7× faster end-to-end** (`1.02s`/step incl. System 2) |
+| **Model spend & caching** | Overpay frontier models on simple lookups or thrash prefix cache | Cache-locked BYOM router commits early and escalates only when needed (`50%+` lower System 2 spend) |
 | **Risk Gate** | Prompt-only guardrails, silent bad writes, runaway support loops | Model-driven **Risk Gate** calibrated by long-term user habits — judges when to pause or escalate any action or live reply, plus dedup & exact-math digests |
 
 ---
@@ -139,9 +139,9 @@ python3 examples/openai_session_loop.py     # Custom OpenAI / Anthropic / vLLM l
 
 Pawly wraps your agent runtime with three lightweight layers:
 
-1. **Cache-Locked BYOM Router**: Tracks per-tier prefix-cache watermarks across your model ladder (`basic → standard → advanced`) and escalates monotonically so KV-caches stay warm — cutting LLM API spend by `50%+` without thrashing prefix caches.
+1. **Cache-Locked BYOM Router**: Tracks per-tier prefix-cache watermarks across your model ladder (`basic → standard → advanced`) and escalates monotonically so KV-caches stay warm — cutting System 2 spend by `50%+` without thrashing prefix caches.
 2. **Static Tool Contracts & 6-Rule Validator**: Wraps every registered tool schema with zero system-prompt injection. `pawly register` / `pawly doctor --strict` fails fast on generic names, weak descriptions, opaque `*args/**kwargs`, unguarded sensitive writes, or hardcoded credentials.
-3. **Core AWM (`~20ms`) & Model-Driven Risk Gate**: Infers typed read transitions at startup (`find_user_by_email --(order_id)--> get_order_details`, `kb_search --(doc_id)--> kb_read`), chains routine reads without extra LLM calls, blocks duplicate writes / loops, attaches exact arithmetic digests, and runs a model-driven **Risk Gate** calibrated by long-term user habits — judging not only risky writes, but even plain support replies when the agent should pause and hand over to a human.
+3. **Core AWM (`~20ms`) & Model-Driven Risk Gate**: Infers typed read transitions at startup (`find_user_by_email --(order_id)--> get_order_details`, `kb_search --(doc_id)--> kb_read`), chains routine reads without extra System 2 calls, blocks duplicate writes / loops, attaches exact arithmetic digests, and runs a model-driven **Risk Gate** calibrated by long-term user habits — judging not only risky writes, but even plain support replies when the agent should pause and hand over to a human.
 
 ### Local Execution & Privacy
 
@@ -152,21 +152,21 @@ Pawly wraps your agent runtime with three lightweight layers:
 
 ## Cost Savings
 
-Pawly cuts LLM API spend by **50%+** without modifying your system prompt:
+Pawly cuts System 2 spend by **50%+** without modifying your system prompt:
 
-- **Fewer LLM calls (avg `1.8`, down from `5` per workflow)**: `~20ms` Core AWM read-chaining resolves predictable lookups without waking your LLM on every step.
+- **Fewer System 2 calls (avg `1.8`, down from `5` per workflow)**: `~20ms` Core AWM read-chaining resolves predictable lookups without waking System 2 on every step.
 - **Warm prefix caches (`94.5%` KV-cache hit)**: Static tool contracts (`0-byte` prompt delta) + cache-locked routing keep prefix caches hot across turns.
-- **Right-sized models beat flagships**: Lightweight `gpt-6-luna + Pawly` surpasses bare `gpt-6.1-sol` on Core-3 (`82.7%` vs `81.0%`) at **`-87%` lower LLM API cost**.
+- **Right-sized models beat flagships**: Lightweight `gpt-6-luna + Pawly` surpasses bare `gpt-6.1-sol` on Core-3 (`82.7%` vs `81.0%`) at **`-87%` lower System 2 cost**.
 
-| Setup *(per 1,000 solved tasks, official API tariffs)* | All-4 Avg | Core-3 Avg | Core-3 LLM Cost | All-4 LLM Cost |
+| Setup *(per 1,000 solved tasks, official API tariffs)* | All-4 Avg | Core-3 Avg | Core-3 System 2 Cost | All-4 System 2 Cost |
 | :--- | :---: | :---: | :---: | :---: |
 | Bare `gpt-6.1-sol` *(baseline)* | 70.8% | 81.0% | `$47.1` *(baseline)* | `$148.5` *(baseline)* |
 | **◆ `gpt-6-luna + Pawly Router`** *(routes `luna → sol`)* | **79.4%** *(+8.6pp)* | **88.4%** *(+7.4pp)* | **`$22.6` (`-52%`)** | **`$110.6` (`-26%`)** |
 | **★ `gpt-6-luna + Pawly`** *(single model)* | **69.5%** *(+10.0pp vs luna)* | **82.7%** *(+1.7pp vs Sol)* | **`$5.9` (`-87%`)** | **`$18.2` (`-87%`)** |
 
 **Single-workflow trace (Retail #77 — order exchange + PayPal refund):**
-- **Bare `gpt-6.1-sol`**: 9 LLM calls · `31.2s` · `$0.0121` LLM API
-- **With Pawly (`gpt-6-luna` + Core AWM + Risk Gate)**: 6 LLM calls · `17.3s` (`1.8×` faster) · `$0.00083` LLM API (**`-93%`**) + `$0.00050` Pawly credits = **`$0.0013` all-in (`-89%` total cost)**
+- **Bare `gpt-6.1-sol`**: 9 System 2 calls · `31.2s` · `$0.0121` System 2
+- **With Pawly (`gpt-6-luna` + Core AWM + Risk Gate)**: 6 System 2 calls · `17.3s` (`1.8×` faster) · `$0.00083` System 2 (**`-93%`**) + `$0.00050` Pawly credits = **`$0.0013` all-in (`-89%` total cost)**
 
 *Hosted Pawly credits: `50,000 free Action Credits/month` (no card required); `$0.0002`/AWM step, `$0.0001`/Risk Gate check, `$0` BYOM router & managed OAuth.*
 
@@ -180,18 +180,18 @@ Pawly cuts LLM API spend by **50%+** without modifying your system prompt:
   <img src="docs/assets/pawly_github_benchmarks.png" alt="Pawly tau3-bench Pareto frontier and domain breakdown (PR #902 under review)" width="100%" />
 </p>
 
-| System | Airline | Retail | Telecom | **Core-3 Avg** | Banking KB *(700 docs)* | **All-4 Avg** | Core-3 LLM Cost *(per 1k solved)* | Core-3 Step Latency *(incl. LLM)* |
+| System | Airline | Retail | Telecom | **Core-3 Avg** | Banking KB *(700 docs)* | **All-4 Avg** | Core-3 System 2 Cost *(per 1k solved)* | Core-3 Step Latency *(incl. System 2)* |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Bare `gpt-6-luna` | 78.0% | 78.1% | 61.4% | 72.5% | 20.6% | 59.5% | `$5.6` | 1.57s |
 | Bare `gpt-6.1-terra` | 82.0% | 74.6% | 84.2% | 80.3% | 28.9% | 67.4% | `$18.9` | 1.98s |
 | Bare `gpt-6.1-sol` | 78.0% | 71.1% | 93.9% | 81.0% | 40.2% | 70.8% | `$47.1` | 2.75s |
-| **★ `gpt-6-luna + Pawly`** | 78.0% | 78.9% | 91.2% | **82.7%** *(+10.2pp)* | 29.9% | **69.5%** *(+10.0pp)* | **`$5.9` (`-87%` LLM API)** | **`1.02s` (`2.7×` faster)** |
-| **◆ `gpt-6-luna + Pawly Router`** *(routes `luna → sol`)* | **85.5%†** | **81.4%** | **98.5%†** | **88.4%†** | **52.3%** | **79.4%†** | **`$22.6` (`-52%` LLM API)** | **1.43s (`1.9×` faster)** |
+| **★ `gpt-6-luna + Pawly`** | 78.0% | 78.9% | 91.2% | **82.7%** *(+10.2pp)* | 29.9% | **69.5%** *(+10.0pp)* | **`$5.9` (`-87%` System 2)** | **`1.02s` (`2.7×` faster)** |
+| **◆ `gpt-6-luna + Pawly Router`** *(routes `luna → sol`)* | **85.5%†** | **81.4%** | **98.5%†** | **88.4%†** | **52.3%** | **79.4%†** | **`$22.6` (`-52%` System 2)** | **1.43s (`1.9×` faster)** |
 
 *† Submitted #1 on τ³-bench ([PR #902 under review](https://github.com/sierra-research/tau2-bench/pull/902), reproducible eval traces included).*
 
-- `gpt-6-luna + Pawly Router` (escalating `luna → terra → sol` only when needed) reaches **79.4%** All-4 Avg and **88.4%** Core-3 Avg (`+7.4pp` Core-3 and `+8.6pp` All-4 over bare `gpt-6.1-sol` at `52%` lower model API spend).
-- Single-model `gpt-6-luna + Pawly` (`82.7%` Core-3) exceeds bare `gpt-6.1-sol` (`81.0%`) at `87%` lower LLM API spend and `2.7×` faster end-to-end step latency (`1.02s` vs `2.75s`, cutting avg LLM calls from `5` down to `1.8` per workflow).
+- `gpt-6-luna + Pawly Router` (escalating `luna → terra → sol` only when needed) reaches **79.4%** All-4 Avg and **88.4%** Core-3 Avg (`+7.4pp` Core-3 and `+8.6pp` All-4 over bare `gpt-6.1-sol` at `52%` lower System 2 spend).
+- Single-model `gpt-6-luna + Pawly` (`82.7%` Core-3) exceeds bare `gpt-6.1-sol` (`81.0%`) at `87%` lower System 2 spend and `2.7×` faster end-to-end step latency (`1.02s` vs `2.75s`, cutting avg System 2 calls from `5` down to `1.8` per workflow).
 
 ---
 
@@ -254,7 +254,7 @@ Apache-2.0 — see [LICENSE](https://github.com/dustin-aploy/pawly/blob/main/LIC
 <details>
 <summary><strong>Monorepo Legacy v0.1.x Compatibility Layer</strong></summary>
 
-Inside `anybots_platform`, `aploy/developer/pawly/open_pawly/src/pawly/` ships the unified **Pawly v0.8.2** SDK alongside co-resident v0.1.x local **Action Layer** compatibility modules used by monorepo services (`pawly_cloud`, `pawly_skill_bridge`, and legacy tests).
+Inside `anybots_platform`, `aploy/developer/pawly/open_pawly/src/pawly/` ships the unified **Pawly v0.8.3** SDK alongside co-resident v0.1.x local **Action Layer** compatibility modules used by monorepo services (`pawly_cloud`, `pawly_skill_bridge`, and legacy tests).
 
 - Legacy local entrypoint `pawly.achieve(...)` evaluates a local Policy across all registered Skill actions without requiring Pawly Cloud.
 - That legacy local Action Layer compatibility mode does not provide Skill Discovery, Skill Selection, or Progressive Disclosure; for new integrations use the unified API (`pawly.register`, `app.tools`, `app.run`, `app.session`).

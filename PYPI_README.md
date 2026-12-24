@@ -4,8 +4,8 @@
 
 - **Zero external dependencies** · Pure Python 3.10+ · Inline types (`py.typed`)
 - **Local execution & privacy**: handler source code, local data, and BYOM LLM API keys stay in your environment; only lightweight tool schemas and session turns are sent to the hosted AWM backend.
-- **0-byte prompt delta**: wraps registered tools directly with static contracts (`Plane 2`) and deterministic guards (`Plane 3`: pre-call hygiene, duplicate-write/payment checks, `0-LLM` read chaining, a model-driven Risk Gate calibrated by user habits to pause or hand over risky actions and replies).
-- **50%+ lower LLM API spend & 2.7× faster end-to-end**: cache-locked BYOM routing + `~20ms` read chaining cut 5-step workflows from `5.0` to `1.8` LLM calls (Core-3 `$47.1` → `$5.9` single-model / `$22.6` BYOM pool).
+- **0-byte prompt delta**: wraps registered tools directly with static contracts (`Plane 2`) and deterministic guards (`Plane 3`: pre-call hygiene, duplicate-write/payment checks, System 1 instant read chaining, a model-driven Risk Gate calibrated by user habits to pause or hand over risky actions and replies).
+- **50%+ lower System 2 spend & 2.7× faster end-to-end**: cache-locked BYOM routing + `~20ms` read chaining cut avg System 2 calls from `5` down to `1.8` per workflow (Core-3 `$47.1` → `$5.9` single-model / `$22.6` BYOM pool).
 - **Submitted #1 on τ³-bench ([PR #902 under review](https://github.com/sierra-research/tau2-bench/pull/902), reproducible eval traces included)** — see the [evaluation breakdown](https://developer.aploy.ai/benchmarks/tau3-bench).
 
 ## Installation
@@ -91,7 +91,7 @@ for _ in range(15):
     if verdict.should_retry:
         continue
     if verdict.tool_calls:
-        sess.run_tools(verdict.tool_calls) # Local handlers + automatic 0-LLM instant read chaining
+        sess.run_tools(verdict.tool_calls) # Local handlers + automatic System 1 read chaining
     if verdict.needs_approval and verdict.approval:
         sess.approve(verdict.approval.id, approved=True)
         continue
@@ -122,9 +122,9 @@ pawly mcp --print-config
 
 ## Cost Savings
 
-Pawly cuts LLM API spend by **50%+** with zero system-prompt changes (avg `1.8` LLM calls, down from `5` per workflow, `94.5%` KV-cache hit):
+Pawly cuts System 2 spend by **50%+** with zero system-prompt changes (avg `1.8` System 2 calls, down from `5` per workflow, `94.5%` KV-cache hit):
 
-| Setup (per 1,000 solved tasks) | All-4 Avg | Core-3 Avg | Core-3 LLM Cost | All-4 LLM Cost |
+| Setup (per 1,000 solved tasks) | All-4 Avg | Core-3 Avg | Core-3 System 2 Cost | All-4 System 2 Cost |
 | --- | --- | --- | --- | --- |
 | Bare `gpt-6.1-sol` (baseline) | 70.8% | 81.0% | `$47.1` (baseline) | `$148.5` (baseline) |
 | `BYOM Pool + Pawly Router` | **79.4%** (+8.6pp) | **88.4%** (+7.4pp) | **`$22.6` (-52%)** | **`$110.6` (-26%)** |

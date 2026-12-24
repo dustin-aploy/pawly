@@ -304,7 +304,7 @@ class CloudAWMClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "pawly-sdk/0.8.2",
+            "User-Agent": "pawly-sdk/0.8.3",
         }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -399,7 +399,7 @@ class CloudAWMClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "pawly-sdk/0.8.2",
+            "User-Agent": "pawly-sdk/0.8.3",
             "Authorization": f"Bearer {self.api_key}",
             "X-Pawly-Key": self.api_key,
         }
@@ -481,7 +481,7 @@ class CloudAWMClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.2",
+                "User-Agent": "pawly-sdk/0.8.3",
             },
             method="POST",
         )
@@ -523,7 +523,7 @@ class CloudAWMClient:
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.2",
+                "User-Agent": "pawly-sdk/0.8.3",
             },
             method="POST",
         )
@@ -568,7 +568,7 @@ class CloudAWMClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.2",
+                "User-Agent": "pawly-sdk/0.8.3",
             },
             method="POST",
         )
@@ -762,7 +762,7 @@ _CALLBACK_HTML = """<!doctype html>
 def run_browser_login(
     *,
     cloud_url: str | None = None,
-    timeout: float = 180.0,
+    timeout: float = 600.0,
     open_browser: bool = True,
     on_url_ready: Any = None,
 ) -> dict[str, Any]:
@@ -775,6 +775,16 @@ def run_browser_login(
     class _CallbackHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
+
+        def _send_cors_headers(self) -> None:
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+
+        def do_OPTIONS(self) -> None:  # noqa: N802
+            self.send_response(204)
+            self._send_cors_headers()
+            self.end_headers()
 
         def do_GET(self) -> None:
             parsed = urllib_parse.urlparse(self.path)
@@ -791,6 +801,7 @@ def run_browser_login(
             if got_state != state or not api_key:
                 self.send_response(400)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self._send_cors_headers()
                 self.end_headers()
                 self.wfile.write(b"Invalid state or missing api_key.")
                 return
@@ -808,8 +819,10 @@ def run_browser_login(
             )
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self._send_cors_headers()
             self.end_headers()
             self.wfile.write(_CALLBACK_HTML.encode("utf-8"))
+            self.wfile.flush()
             done_event.set()
 
     server = HTTPServer(("127.0.0.1", 0), _CallbackHandler)

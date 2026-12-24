@@ -1,7 +1,7 @@
-# Pawly v0.8.2 — AI Coding Reference (`llms.txt`)
+# Pawly v0.8.3 — AI Coding Reference (`llms.txt`)
 
 > Think once. Execute many. Official Python SDK, CLI, and MCP server for Pawly — Agent System 1, the ~20ms action co-processor (Core AWM) for your LLM.
-> Zero external dependencies · Python 3.10+ · 50%+ lower LLM API spend · 2.7× faster end-to-end · Zero Source Upload (your agent's handler code and credentials stay in your environment).
+> Zero external dependencies · Python 3.10+ · 50%+ lower System 2 spend · 2.7× faster end-to-end · Zero Source Upload (your agent's handler code and credentials stay in your environment).
 > Submitted #1 on τ³-bench (PR #902 under review, reproducible eval traces included): https://github.com/sierra-research/tau2-bench/pull/902 · https://developer.aploy.ai/benchmarks/tau3-bench
 > Free developer tier: 50,000 free Action Credits/month (no card required) for the hosted AWM backend.
 
@@ -10,7 +10,7 @@
 ```bash
 pip install -U pawly
 pawly login                           # 1-click browser login (or: pawly login --api-key <key>)
-pawly --version                       # pawly 0.8.2
+pawly --version                       # pawly 0.8.3
 pawly status                          # check auth, workspace, registered skills
 ```
 
@@ -58,7 +58,7 @@ app = pawly.register(
 
 ### 3. Integration Pattern A — Drop Into LangGraph / OpenAI Agents / CrewAI (`app.tools()`)
 
-Every registered tool is exposed directly to the host LLM wrapped with Plane-2 Static Tool Contracts (0-byte prompt delta) and Plane-3 Guards (pre-call hygiene, duplicate-write / payment guards, 0-LLM instant read chaining, model-driven Risk Gate calibrated by user habits across tool calls and live replies).
+Every registered tool is exposed directly to the host LLM wrapped with Plane-2 Static Tool Contracts (0-byte prompt delta) and Plane-3 Guards (pre-call hygiene, duplicate-write / payment guards, System 1 instant read chaining, model-driven Risk Gate calibrated by user habits across tool calls and live replies).
 
 ```python
 tools = app.tools(user_id="usr_alice")
@@ -90,7 +90,7 @@ for _ in range(15):
     if verdict.should_retry:
         continue
     if verdict.tool_calls:
-        sess.run_tools(verdict.tool_calls) # Local execution + automatic 0-LLM read chaining
+        sess.run_tools(verdict.tool_calls) # Local execution + automatic System 1 read chaining
     if verdict.needs_approval and verdict.approval:
         sess.approve(verdict.approval.id, approved=True)
         continue

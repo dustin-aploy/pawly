@@ -1,4 +1,4 @@
-"""Unified Pawly CLI (`pawly` v0.8.2 — Leaderboard Cloud Engine, Local Hands)."""
+"""Unified Pawly CLI (`pawly` v0.8.3 — Leaderboard Cloud Engine, Local Hands)."""
 
 from __future__ import annotations
 
