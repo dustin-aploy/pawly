@@ -254,7 +254,7 @@ Apache-2.0 — see [LICENSE](https://github.com/dustin-aploy/pawly/blob/main/LIC
 <details>
 <summary><strong>Monorepo Legacy v0.1.x Compatibility Layer</strong></summary>
 
-Inside `anybots_platform`, `aploy/developer/pawly/open_pawly/src/pawly/` ships the unified **Pawly v0.8.4** SDK alongside co-resident v0.1.x local **Action Layer** compatibility modules used by monorepo services (`pawly_cloud`, `pawly_skill_bridge`, and legacy tests).
+Inside `anybots_platform`, `aploy/developer/pawly/open_pawly/src/pawly/` ships the unified **Pawly v0.8.5** SDK alongside co-resident v0.1.x local **Action Layer** compatibility modules used by monorepo services (`pawly_cloud`, `pawly_skill_bridge`, and legacy tests).
 
 - Legacy local entrypoint `pawly.achieve(...)` evaluates a local Policy across all registered Skill actions without requiring Pawly Cloud.
 - That legacy local Action Layer compatibility mode does not provide Skill Discovery, Skill Selection, or Progressive Disclosure; for new integrations use the unified API (`pawly.register`, `app.tools`, `app.run`, `app.session`).

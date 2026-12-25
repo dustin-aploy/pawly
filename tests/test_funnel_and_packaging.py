@@ -472,3 +472,87 @@ def test_cli_login_prints_next_steps_guidance(
     assert "pawly mcp --print-config" in out
 
 
+def test_cli_status_shows_cloud_version_and_level_without_engine_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from http.server import ThreadingHTTPServer
+    from pawly.cli import build_parser
+
+    monkeypatch.setenv("PAWLY_HOME", str(tmp_path / ".pawly_home"))
+    monkeypatch.delenv("PAWLY_STATUS_OFFLINE", raising=False)
+    assert cli_main(["login", "--api-key", "pawly_test_status_key_1234"]) == 0
+    capsys.readouterr()
+
+    seen_headers: dict[str, str] = {}
+
+    class _StatusHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path != "/api/pawly/cli/status":
+                self.send_response(404)
+                self.end_headers()
+                return
+            seen_headers["authorization"] = self.headers.get("Authorization") or ""
+            seen_headers["x_pawly_key"] = self.headers.get("X-Pawly-Key") or ""
+            body = json.dumps(
+                {
+                    "cloud_version": "2.1.0",
+                    "authenticated": True,
+                    "level": "Pro",
+                    "has_payment_method": True,
+                    "project": "Demo Project",
+                    "quota": {"period": "monthly", "credits_used": 1200, "credits_limit": 400000},
+                }
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _StatusHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{port}"
+        assert cli_main(["--cloud-url", url, "status"]) == 0
+        raw_out = capsys.readouterr().out
+        data = json.loads(raw_out)
+        assert data["cloud_version"] == "2.1.0"
+        assert data["level"] == "Pro"
+        assert data["has_payment_method"] is True
+        assert data["project"] == "Demo Project"
+        assert data["quota"]["credits_limit"] == 400000
+        assert "engine_mode" not in data
+        assert "pawly-leaderboard-cloud" not in raw_out
+        assert seen_headers["authorization"] == "Bearer pawly_test_status_key_1234"
+        assert seen_headers["x_pawly_key"] == "pawly_test_status_key_1234"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    # Offline flag skips network call cleanly
+    assert cli_main(["--cloud-url", "http://127.0.0.1:1", "status", "--offline"]) == 0
+    offline_raw = capsys.readouterr().out
+    offline_data = json.loads(offline_raw)
+    assert offline_data["cloud_version"] is None
+    assert offline_data["api_key_masked"].startswith("pawly_test_")
+    assert "engine_mode" not in offline_data
+    assert "pawly-leaderboard-cloud" not in offline_raw
+
+    # Unreachable cloud URL fails softly without crashing
+    assert cli_main(["--cloud-url", "http://127.0.0.1:1", "status"]) == 0
+    unreach_raw = capsys.readouterr().out
+    unreach_data = json.loads(unreach_raw)
+    assert unreach_data["cloud_version"] is None
+    assert unreach_data["api_key_masked"].startswith("pawly_test_")
+    assert "engine_mode" not in unreach_data
+    assert "pawly-leaderboard-cloud" not in unreach_raw
+
+    # CLI help text no longer exposes internal Leaderboard Engine naming
+    assert "Leaderboard Engine" not in build_parser().format_help()
+
+

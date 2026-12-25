@@ -1,9 +1,10 @@
-"""Unified Pawly CLI (`pawly` v0.8.4 — Leaderboard Cloud Engine, Local Hands)."""
+"""Unified Pawly CLI (Cloud Brain, Local Hands)."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 from typing import Any, Sequence
@@ -87,18 +88,29 @@ def _cmd_status(args: argparse.Namespace) -> int:
     key, source = resolve_api_key(args.api_key)
     reg = LocalRegistry(args.workspace)
     creds = load_credentials()
-    payload = {
+    cloud_url = resolve_cloud_url(args.cloud_url)
+    skip_remote = bool(getattr(args, "offline", False)) or os.environ.get("PAWLY_STATUS_OFFLINE") == "1"
+    remote: dict[str, Any] | None = None
+    if not skip_remote:
+        remote = CloudAWMClient(api_key=key, cloud_url=cloud_url).get_status(timeout=2.5)
+    payload: dict[str, Any] = {
         "sdk_version": __version__,
-        "engine_mode": "pawly-leaderboard-cloud",
+        "cloud_version": (remote or {}).get("cloud_version"),
         "authenticated": bool(key),
+        "level": (remote or {}).get("level") or creds.get("level"),
         "api_key_source": source,
         "api_key_masked": mask_api_key(key) if key else None,
-        "cloud_url": resolve_cloud_url(args.cloud_url),
+        "cloud_url": cloud_url,
         "email": creds.get("email"),
-        "project": creds.get("project"),
+        "project": (remote or {}).get("project") or creds.get("project"),
         "workspace": str(reg.workspace_dir.resolve()),
         "registered_skills": len(reg.list_skills()),
     }
+    if isinstance(remote, dict):
+        if "has_payment_method" in remote:
+            payload["has_payment_method"] = bool(remote["has_payment_method"])
+        if isinstance(remote.get("quota"), dict):
+            payload["quota"] = remote["quota"]
     _print_json(payload)
     return 0
 
@@ -237,7 +249,7 @@ def _cmd_memory(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pawly",
-        description="Pawly — Unified Leaderboard Engine SDK & CLI (Cloud Brain, Local Hands).",
+        description="Pawly — Cloud Brain, Local Hands SDK & CLI.",
     )
     parser.add_argument("-V", "--version", action="version", version=f"pawly {__version__}")
     parser.add_argument("--workspace", default=".pawly", help="Local Pawly workspace dir (default: .pawly)")
@@ -257,6 +269,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_logout.set_defaults(func=_cmd_logout)
 
     p_status = sub.add_parser("status", aliases=["whoami"], help="Show Pawly Cloud auth and local skill registry status")
+    p_status.add_argument(
+        "--offline",
+        action="store_true",
+        help="Skip querying Pawly Cloud for cloud version and account level",
+    )
     p_status.set_defaults(func=_cmd_status)
 
     p_reg = sub.add_parser("register", help="Register local skills and knowledge bases")
@@ -282,7 +299,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_models.add_argument("--json", action="store_true")
     p_models.set_defaults(func=_cmd_models)
 
-    p_run = sub.add_parser("run", help="Run a multi-step task via the unified Pawly Leaderboard Engine")
+    p_run = sub.add_parser("run", help="Run a multi-step task with Pawly Cloud")
     p_run.add_argument("task", help="Natural-language task or goal")
     p_run.add_argument("--config", "-c", default=None)
     p_run.add_argument("--knowledge", "-k", default=None)

@@ -305,7 +305,7 @@ class CloudAWMClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "pawly-sdk/0.8.4",
+            "User-Agent": "pawly-sdk/0.8.5",
         }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -370,6 +370,27 @@ class CloudAWMClient:
                 code="network_error",
             ) from exc
 
+    def get_status(self, *, timeout: float = 2.5) -> dict[str, Any] | None:
+        """Fetch Pawly Cloud version and authenticated user level/quota (best-effort, never raises)."""
+        url = f"{self.cloud_url}/api/pawly/cli/status"
+        headers: dict[str, str] = {
+            "Accept": "application/json",
+            "User-Agent": "pawly-sdk/0.8.5",
+        }
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+            headers["X-Pawly-Key"] = self.api_key
+        req = urllib_request.Request(url, headers=headers, method="GET")
+        try:
+            with urllib_request.urlopen(req, timeout=timeout) as resp:
+                if not (200 <= resp.status < 300):
+                    return None
+                raw = resp.read().decode("utf-8", errors="replace")
+                parsed = json.loads(raw) if raw.strip() else {}
+                return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            return None
+
     def manage_memory(
         self,
         *,
@@ -400,7 +421,7 @@ class CloudAWMClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "pawly-sdk/0.8.4",
+            "User-Agent": "pawly-sdk/0.8.5",
             "Authorization": f"Bearer {self.api_key}",
             "X-Pawly-Key": self.api_key,
         }
@@ -482,7 +503,7 @@ class CloudAWMClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.4",
+                "User-Agent": "pawly-sdk/0.8.5",
             },
             method="POST",
         )
@@ -524,7 +545,7 @@ class CloudAWMClient:
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.4",
+                "User-Agent": "pawly-sdk/0.8.5",
             },
             method="POST",
         )
@@ -569,7 +590,7 @@ class CloudAWMClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.4",
+                "User-Agent": "pawly-sdk/0.8.5",
             },
             method="POST",
         )
@@ -607,7 +628,7 @@ class CloudAWMClient:
             ) from exc
         except urllib_error.URLError as exc:
             raise CloudAWMError(
-                f"Could not reach Pawly Cloud Leaderboard Engine at {url}: {exc.reason}",
+                f"Could not reach Pawly Cloud at {url}: {exc.reason}",
                 status_code=0,
                 code="network_error",
             ) from exc

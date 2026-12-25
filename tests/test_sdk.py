@@ -1,4 +1,4 @@
-"""Standalone unit & ergonomics test suite for `pawly` v0.8.4 (zero monorepo dependencies)."""
+"""Standalone unit & ergonomics test suite for `pawly` v0.8.5 (zero monorepo dependencies)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pawly.server import handle_mcp_request
 
 
 def test_prepared_request_wire_model_and_version() -> None:
-    assert pawly.__version__ == "0.8.4"
+    assert pawly.__version__ == "0.8.5"
     req_openai = PreparedRequest(model="openai/gpt-6-luna", effort="medium", messages=[], tools=[])
     assert req_openai.model == "openai/gpt-6-luna"
     assert req_openai.wire_model == "gpt-6-luna"

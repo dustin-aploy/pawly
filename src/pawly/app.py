@@ -1,4 +1,4 @@
-"""Unified Thin Open-Source Pawly SDK (`pawly` v0.8.4 — Cloud Brain, Local Hands).
+"""Unified Thin Open-Source Pawly SDK (`pawly` v0.8.5 — Cloud Brain, Local Hands).
 
 ONE canonical developer interface backed by Pawly Cloud's unified 3-Plane Engine:
   - The developer's LLM ALWAYS sees ALL registered tools wrapped by Pawly Cloud's
@@ -346,7 +346,7 @@ def _execute_openapi_http(rec: LocalSkillRecord, provided_args: dict[str, Any], 
             final_path = final_path.replace("{" + pname + "}", urllib_parse.quote(str(args.pop(pname)), safe=""))
     url = f"{base_url}{final_path}"
     body_bytes = None
-    headers = {"Accept": "application/json", "User-Agent": "pawly-sdk/0.8.4"}
+    headers = {"Accept": "application/json", "User-Agent": "pawly-sdk/0.8.5"}
     if matched_method in {"GET", "DELETE", "HEAD"}:
         if args:
             url = f"{url}?{urllib_parse.urlencode({k: str(v) for k, v in args.items()})}"

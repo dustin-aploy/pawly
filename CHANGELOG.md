@@ -2,6 +2,12 @@
 
 All notable changes to `pawly` are documented in this file.
 
+## [0.8.5] - 2026-12-26
+
+### Cloud Version, Account Level & Public Naming Cleanup
+- `pawly status` now queries Pawly Cloud (`GET /api/pawly/cli/status`) to display `cloud_version`, your account `level` (`Starter`, `Pro`, or `Team`), and active `quota` (daily test cap before card binding, monthly Action Credits after), with `--offline` support for local-only checks.
+- Removed internal `engine_mode` (`pawly-leaderboard-cloud`) and internal `"Leaderboard Engine"` strings from CLI output, help text, and error messages.
+
 ## [0.8.4] - 2026-12-25
 
 ### CLI Post-Login Funnel & Loopback Framing
