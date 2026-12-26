@@ -6,7 +6,7 @@
 - **Local execution & privacy**: handler source code, local data, and BYOM LLM API keys stay in your environment; only lightweight tool schemas and session turns are sent to the hosted AWM backend.
 - **0-byte prompt delta**: wraps registered tools directly with static contracts (`Plane 2`) and deterministic guards (`Plane 3`: pre-call hygiene, duplicate-write/payment checks, System 1 instant read chaining, a model-driven Risk Gate calibrated by user habits to pause or hand over risky actions and replies).
 - **50%+ lower System 2 spend & 2.7× faster end-to-end**: cache-locked BYOM routing + `~20ms` read chaining cut avg System 2 calls from `5` down to `1.8` per workflow (Core-3 `$47.1` → `$5.9` single-model / `$22.6` BYOM pool).
-- **Submitted #1 on τ³-bench ([PR #902 under review](https://github.com/sierra-research/tau2-bench/pull/902), reproducible eval traces included)** — see the [evaluation breakdown](https://developer.aploy.ai/benchmarks/tau3-bench).
+- **Submitted #1 on τ³-bench ([PR #902 under review](https://github.com/sierra-research/tau2-bench/pull/902), reproducible eval traces included)** — see the [evaluation breakdown](https://developer.aploy.ai/benchmarks/tau3-bench?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel).
 
 ## Installation
 
@@ -14,7 +14,7 @@
 pip install pawly
 ```
 
-Authenticate with the hosted AWM backend (includes `50,000 free Action Credits/month`, no card required; or generate an API key at [API key setup](https://developer.aploy.ai/pawly/onboarding)):
+Authenticate with the hosted AWM backend (includes `50,000 free Action Credits/month`, no card required; or generate an API key at [API key setup](https://developer.aploy.ai/pawly/onboarding?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel)):
 
 ```bash
 pawly login
@@ -102,7 +102,7 @@ for _ in range(15):
 
 ### 4. Cursor, Claude Code & Codex MCP Server (`pawly mcp`)
 
-Register local skills and policies (persisted to `.pawly/`), then print the client configuration (see the [MCP Integration Guide](https://developer.aploy.ai/mcp)):
+Register local skills and policies (persisted to `.pawly/`), then print the client configuration (see the [MCP Integration Guide](https://developer.aploy.ai/mcp?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel)):
 
 ```bash
 pawly register ./skills --knowledge ./policies
@@ -158,10 +158,10 @@ Real trace (Retail #77 — exchange + PayPal refund): Bare `gpt-6.1-sol` `$0.012
 - **Source Code & Examples**: https://github.com/dustin-aploy/pawly
 - **Issue Tracker**: https://github.com/dustin-aploy/pawly/issues
 - **Changelog**: https://github.com/dustin-aploy/pawly/blob/main/CHANGELOG.md
-- **Documentation**: https://developer.aploy.ai/docs
-- **Interactive AWM Explorer**: https://developer.aploy.ai/awm
-- **API Key Setup**: https://developer.aploy.ai/pawly/onboarding
-- **τ³-bench Evaluation (PR #902 under review)**: https://developer.aploy.ai/benchmarks/tau3-bench
-- **MCP Integration Guide**: https://developer.aploy.ai/mcp
-- **Platform Overview**: https://developer.aploy.ai/pawly
+- **Documentation**: https://developer.aploy.ai/docs?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel
+- **Interactive AWM Explorer**: https://developer.aploy.ai/awm?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel
+- **API Key Setup**: https://developer.aploy.ai/pawly/onboarding?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel
+- **τ³-bench Evaluation (PR #902 under review)**: https://developer.aploy.ai/benchmarks/tau3-bench?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel
+- **MCP Integration Guide**: https://developer.aploy.ai/mcp?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel
+- **Platform Overview**: https://developer.aploy.ai/pawly?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel
 - **License**: Apache-2.0

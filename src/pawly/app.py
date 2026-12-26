@@ -1,4 +1,4 @@
-"""Unified Thin Open-Source Pawly SDK (`pawly` v0.8.5 — Cloud Brain, Local Hands).
+"""Unified Thin Open-Source Pawly SDK (`pawly` v0.8.6 — Cloud Brain, Local Hands).
 
 ONE canonical developer interface backed by Pawly Cloud's unified 3-Plane Engine:
   - The developer's LLM ALWAYS sees ALL registered tools wrapped by Pawly Cloud's
@@ -346,7 +346,7 @@ def _execute_openapi_http(rec: LocalSkillRecord, provided_args: dict[str, Any], 
             final_path = final_path.replace("{" + pname + "}", urllib_parse.quote(str(args.pop(pname)), safe=""))
     url = f"{base_url}{final_path}"
     body_bytes = None
-    headers = {"Accept": "application/json", "User-Agent": "pawly-sdk/0.8.5"}
+    headers = {"Accept": "application/json", "User-Agent": "pawly-sdk/0.8.6"}
     if matched_method in {"GET", "DELETE", "HEAD"}:
         if args:
             url = f"{url}?{urllib_parse.urlencode({k: str(v) for k, v in args.items()})}"
@@ -570,6 +570,24 @@ class PawlySession:
                 api_url=self.app.api_url,
             )
             return str(kb_res.get("content") or "")
+        if tname == "transfer_to_human_agents":
+            custom_handler = self.app.registry._live_handlers.get(tname)
+            if custom_handler is not None:
+                try:
+                    out = custom_handler(**args)
+                    return out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, default=str)
+                except Exception as exc:
+                    return f"Error executing {tname}: {exc}"
+            return json.dumps(
+                {
+                    "status": "transferred_to_human",
+                    "handover": True,
+                    "summary": str(args.get("summary") or ""),
+                    "reason": str(args.get("reason") or ""),
+                    "session_id": self.session_id,
+                },
+                ensure_ascii=False,
+            )
 
         rec = self.app.registry.get(tname)
         if rec is None:
@@ -726,6 +744,24 @@ class PawlySession:
     def stats(self) -> dict[str, Any]:
         return dict(self._last_stats)
 
+    def record_outcome(
+        self,
+        *,
+        success: bool,
+        csat: float | None = None,
+        output_tokens: int | None = None,
+        weight: float = 1.0,
+    ) -> dict[str, Any]:
+        """Report task outcome back to Pawly Cloud to calibrate Plane 1 Compute Router online."""
+        return self.app._cloud_client().record_session_feedback(
+            self.session_id,
+            success=success,
+            csat=csat,
+            output_tokens=output_tokens,
+            weight=weight,
+            api_url=self.app.api_url,
+        )
+
 
 def _default_models_from_env() -> list[str]:
     """Auto-select a sensible BYOM model ladder from whichever provider key is set in the environment."""
@@ -880,12 +916,23 @@ class PawlyApp:
         cloud_url: str | None = None,
         api_url: str | None = None,
         client: CloudAWMClient | None = None,
+        classify_domains: bool = True,
+        domain_classifier: Callable[[list[dict[str, Any]]], dict[str, str]] | None = None,
+        user_tool_names: Sequence[str] | None = None,
+        discoverable_tool_names: Sequence[str] | None = None,
+        auto_feedback: bool = True,
     ) -> None:
         self.registry = LocalRegistry(workspace)
         self.api_key = api_key
         self.cloud_url = cloud_url
         self.api_url = ((api_url or "").strip() or os.environ.get("PAWLY_API_URL", "").strip() or DEFAULT_CLOUD_API_URL).rstrip("/")
         self._client = client
+        self._custom_llm = llm
+        self._classify_domains = bool(classify_domains)
+        self._domain_classifier = domain_classifier
+        self.user_tool_names: list[str] = [str(x).strip() for x in (user_tool_names or ()) if str(x).strip()]
+        self.discoverable_tool_names: list[str] = [str(x).strip() for x in (discoverable_tool_names or ()) if str(x).strip()]
+        self.auto_feedback = bool(auto_feedback)
         self.router_profile = router_profile
         self.instructions = instructions
         self.telemetry = ModelTelemetry(Path(workspace) / "model_telemetry.json")
@@ -914,6 +961,7 @@ class PawlyApp:
         if skills is not None:
             for item in _iter_skill_items(skills):
                 self._register_one_skill(item)
+        self._maybe_classify_domains()
         if knowledge is not None:
             self.register_knowledge(knowledge)
         else:
@@ -923,6 +971,22 @@ class PawlyApp:
                 self.bind(name, fn)
         if pawprint is not None:
             self.load_pawprint(pawprint)
+
+    def _maybe_classify_domains(self) -> None:
+        """Run LLM domain classification ONLY when explicitly supplied or real env key present & not mock llm."""
+        if self._domain_classifier is not None:
+            self.registry.classify_domains_with_llm(domain_classifier=self._domain_classifier)
+            return
+        if not self._classify_domains or self._custom_llm is not None:
+            return
+        if os.environ.get("PAWLY_LLM_DOMAIN_CLASSIFY", "1") == "0":
+            return
+        if not (
+            os.environ.get("PAWLY_DOMAIN_LLM_API_KEY", "").strip()
+            or os.environ.get("OPENAI_API_KEY", "").strip()
+        ):
+            return
+        self.registry.classify_domains_with_llm()
 
     def _cloud_client(self) -> CloudAWMClient:
         if self._client is None:
@@ -977,6 +1041,7 @@ class PawlyApp:
                 self._register_one_skill(item)
         if knowledge is not None:
             self.register_knowledge(knowledge)
+        self._maybe_classify_domains()
         report = self.registration_report()
         if strict and not report.passed:
             raise ValueError(report.summary())
@@ -1097,42 +1162,54 @@ class PawlyApp:
         )
 
     def _schema_payloads(self) -> list[dict[str, Any]]:
+        import copy as _copy
+
         out: list[dict[str, Any]] = []
         for rec in self.registry.list_skills():
             if rec.operation == "knowledge":
                 continue
-            props: dict[str, Any] = {}
-            req: list[str] = []
-            for p in rec.parameters:
-                props[p.name] = {"type": p.type, "description": p.description or p.name}
-                if p.required:
-                    req.append(p.name)
+            if isinstance(rec.parameters_schema, dict) and rec.parameters_schema.get("type") == "object":
+                params_obj = _copy.deepcopy(rec.parameters_schema)
+            else:
+                props: dict[str, Any] = {}
+                req: list[str] = []
+                for p in rec.parameters:
+                    props[p.name] = {"type": p.type, "description": p.description or p.name}
+                    if p.required:
+                        req.append(p.name)
+                params_obj = {"type": "object", "properties": props, "required": req}
             out.append(
                 {
                     "name": rec.name,
                     "label": rec.label,
                     "domain": rec.domain,
+                    "domain_explicit": rec.domain_explicit,
                     "operation": rec.operation,
                     "requires_approval": rec.requires_handoff,
                     "approval_reason": rec.handoff_reason or "",
                     "description": rec.description,
-                    "parameters": {"type": "object", "properties": props, "required": req},
+                    "parameters": params_obj,
                 }
             )
         return out
 
     def _create_cloud_session(self, *, user_id: str = "", session_id: str | None = None) -> dict[str, Any]:
         kb_docs = self.knowledge.to_cloud_docs() if self.knowledge is not None else []
-        return self._cloud_client().create_session(
-            tools=self._schema_payloads(),
-            knowledge_docs=kb_docs,
-            models=[m.id for m in self.models],
-            router_profile=self.router_profile,
-            user_id=user_id,
-            session_id=session_id,
-            pawprint_boundaries=self.pawprint_boundaries or None,
-            api_url=self.api_url,
-        )
+        kwargs: dict[str, Any] = {
+            "tools": self._schema_payloads(),
+            "knowledge_docs": kb_docs,
+            "models": [m.id for m in self.models],
+            "router_profile": self.router_profile,
+            "user_id": user_id,
+            "session_id": session_id,
+            "pawprint_boundaries": self.pawprint_boundaries or None,
+            "api_url": self.api_url,
+        }
+        if self.user_tool_names:
+            kwargs["user_tool_names"] = list(self.user_tool_names)
+        if self.discoverable_tool_names:
+            kwargs["discoverable_tool_names"] = list(self.discoverable_tool_names)
+        return self._cloud_client().create_session(**kwargs)
 
     # ------------------------------------------------------------------
     # ONE Canonical Leaderboard Developer Interface
@@ -1163,6 +1240,11 @@ class PawlyApp:
             if verdict.should_retry:
                 continue
             if verdict.blocked:
+                if self.auto_feedback:
+                    try:
+                        sess.record_outcome(success=False, weight=0.3)
+                    except Exception:
+                        pass
                 return RunOutcome(
                     status="blocked",
                     reply=verdict.guard_hint or verdict.reply,
@@ -1172,6 +1254,11 @@ class PawlyApp:
                     risk_gate=verdict.risk_gate,
                 )
             if verdict.is_final:
+                if self.auto_feedback:
+                    try:
+                        sess.record_outcome(success=bool((verdict.reply or "").strip()), weight=0.3)
+                    except Exception:
+                        pass
                 return RunOutcome(
                     status="completed",
                     reply=verdict.reply,
@@ -1194,6 +1281,11 @@ class PawlyApp:
                     stats=sess.stats(),
                     risk_gate=verdict.risk_gate,
                 )
+        if self.auto_feedback:
+            try:
+                sess.record_outcome(success=False, weight=0.3)
+            except Exception:
+                pass
         return RunOutcome(
             status="max_turns",
             reply="",
@@ -1360,7 +1452,26 @@ class PawlyApp:
 
         return wrapped_callables
 
-    # Persistent user preference memory APIs
+    # Persistent user preference memory APIs & online router calibration feedback
+    def record_outcome(
+        self,
+        session_id: str,
+        *,
+        success: bool,
+        csat: float | None = None,
+        output_tokens: int | None = None,
+        weight: float = 1.0,
+    ) -> dict[str, Any]:
+        """Report task outcome back to Pawly Cloud to calibrate Plane 1 Compute Router online."""
+        return self._cloud_client().record_session_feedback(
+            session_id,
+            success=success,
+            csat=csat,
+            output_tokens=output_tokens,
+            weight=weight,
+            api_url=self.api_url,
+        )
+
     def remember(self, user_id: str, key: str, value: Any, *, category: str = "preference") -> dict[str, Any]:
         return self._cloud_client().manage_memory(action="set", user_id=user_id, key=key, value=value, category=category)
 
@@ -1394,6 +1505,11 @@ def register(
     api_url: str | None = None,
     client: CloudAWMClient | None = None,
     strict: bool = False,
+    classify_domains: bool = True,
+    domain_classifier: Callable[[list[dict[str, Any]]], dict[str, str]] | None = None,
+    user_tool_names: Sequence[str] | None = None,
+    discoverable_tool_names: Sequence[str] | None = None,
+    auto_feedback: bool = True,
 ) -> PawlyApp:
     """Canonical unified entry point: register local skills, knowledge & BYOM models onto Pawly Leaderboard Engine."""
     merged: list[Any] = _iter_skill_items(skills_or_path) + _iter_skill_items(skills)
@@ -1413,6 +1529,11 @@ def register(
         cloud_url=cloud_url,
         api_url=api_url,
         client=client,
+        classify_domains=classify_domains,
+        domain_classifier=domain_classifier,
+        user_tool_names=user_tool_names,
+        discoverable_tool_names=discoverable_tool_names,
+        auto_feedback=auto_feedback,
     )
     if strict:
         report = app.registration_report()

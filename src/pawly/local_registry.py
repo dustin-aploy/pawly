@@ -86,6 +86,139 @@ class LocalSkillParam:
     description: str = ""
 
 
+_DOMAIN_CLASSIFY_SYSTEM_PROMPT = (
+    "You classify software agent tools into concise, coherent business domain labels.\n"
+    "Rules:\n"
+    "- Return ONLY a JSON object mapping each tool name to its domain label.\n"
+    "- Use short vertical domain names (1-2 words, Title Case), e.g.: "
+    "DevOps, Healthcare, CRM, Commerce, Finance, Logistics, Telecom, Airline, HR, Legal, "
+    "Support, Analytics, Security, Education, Marketing, Productivity, Developer.\n"
+    "- Tools belonging to the same workflow/app MUST share the exact same domain label.\n"
+    "- Do NOT include prose or markdown fences."
+)
+
+
+def _normalize_sdk_domain_label(raw: Any, default: str = "Developer") -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return default
+    text = re.sub(r"[\r\n\t\"'`]+", " ", text)
+    text = re.sub(r"[^\w\s&/+.-]", "", text).strip(" ._-/")
+    text = re.sub(r"\s+", " ", text)[:32].strip()
+    if not text:
+        return default
+    if text.isascii():
+        words = []
+        for w in text.split(" "):
+            if w.isupper() and 2 <= len(w) <= 5:
+                words.append(w)
+            elif w.lower() == "devops":
+                words.append("DevOps")
+            elif w.lower() == "mlops":
+                words.append("MLOps")
+            elif w.lower() == "finops":
+                words.append("FinOps")
+            elif w.lower() == "secops":
+                words.append("SecOps")
+            elif w.lower() == "saas":
+                words.append("SaaS")
+            else:
+                words.append(w[0].upper() + w[1:] if len(w) > 1 else w.upper())
+        return " ".join(words)
+    return text
+
+
+def _call_sdk_domain_llm(tools_summary: list[dict[str, Any]], *, timeout_s: float = 6.0) -> dict[str, str]:
+    """Best-effort stdlib-only OpenAI-compatible domain classification call (no extra deps)."""
+    import os
+    from urllib import request as urllib_request
+
+    api_key = (
+        os.environ.get("PAWLY_DOMAIN_LLM_API_KEY", "").strip()
+        or os.environ.get("OPENAI_API_KEY", "").strip()
+    )
+    if not api_key:
+        return {}
+    base_url = (
+        os.environ.get("PAWLY_DOMAIN_LLM_BASE_URL", "").strip()
+        or os.environ.get("OPENAI_BASE_URL", "").strip()
+        or "https://api.openai.com/v1"
+    ).rstrip("/")
+    model = os.environ.get("PAWLY_DOMAIN_LLM_MODEL", "").strip() or "gpt-6-luna"
+    if model.startswith("openai/"):
+        model = model.split("/", 1)[1]
+
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": _DOMAIN_CLASSIFY_SYSTEM_PROMPT},
+            {"role": "user", "content": json.dumps({"tools_to_classify": tools_summary}, ensure_ascii=False)},
+        ],
+        "response_format": {"type": "json_object"},
+        "max_completion_tokens": 400,
+    }
+    if model.startswith(("gpt-6", "gpt-5")):
+        payload["reasoning_effort"] = "none"
+    else:
+        payload["temperature"] = 0.0
+
+    from urllib import error as urllib_error
+
+    req = urllib_request.Request(
+        f"{base_url}/chat/completions",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib_request.urlopen(req, timeout=timeout_s) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        raw_content = str((((data.get("choices") or [{}])[0]).get("message") or {}).get("content") or "").strip()
+    except urllib_error.HTTPError as exc:
+        if exc.code != 400 or not model.startswith(("gpt-6", "gpt-5")):
+            raise
+        resp_body = {
+            "model": model,
+            "input": [
+                {"role": "system", "content": _DOMAIN_CLASSIFY_SYSTEM_PROMPT},
+                {"role": "user", "content": json.dumps({"tools_to_classify": tools_summary}, ensure_ascii=False)},
+            ],
+            "reasoning": {"effort": "low"},
+            "max_output_tokens": 400,
+        }
+        rreq = urllib_request.Request(
+            f"{base_url}/responses",
+            data=json.dumps(resp_body, ensure_ascii=False).encode("utf-8"),
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib_request.urlopen(rreq, timeout=timeout_s) as rresp:
+            rdata = json.loads(rresp.read().decode("utf-8", errors="replace"))
+        parts: list[str] = []
+        for item in (rdata.get("output") or []):
+            if isinstance(item, dict) and item.get("type") == "message":
+                for p in (item.get("content") or []):
+                    if isinstance(p, dict) and isinstance(p.get("text"), str):
+                        parts.append(p["text"])
+        raw_content = "\n".join(parts).strip()
+    if raw_content.startswith("```"):
+        raw_content = re.sub(r"^```(?:json)?\s*", "", raw_content, flags=re.I)
+        raw_content = re.sub(r"\s*```$", "", raw_content).strip()
+    s, e = raw_content.find("{"), raw_content.rfind("}")
+    if s == -1 or e <= s:
+        return {}
+    parsed = json.loads(raw_content[s : e + 1])
+    if not isinstance(parsed, dict):
+        return {}
+    if isinstance(parsed.get("domains"), dict):
+        parsed = parsed["domains"]
+    out: dict[str, str] = {}
+    for k, v in parsed.items():
+        if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip():
+            out[k.strip()] = _normalize_sdk_domain_label(v)
+    return out
+
+
 @dataclass(slots=True)
 class LocalSkillRecord:
     skill_id: str
@@ -103,6 +236,8 @@ class LocalSkillRecord:
     callable_ref: str | None = None  # e.g. "skills/shop.py:apply_coupon"
     content_hash: str = ""
     registered_at: str = ""
+    domain_explicit: bool = False
+    parameters_schema: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -121,6 +256,8 @@ class LocalSkillRecord:
             for p in (data.get("parameters") or [])
             if isinstance(p, dict) and p.get("name")
         ]
+        raw_ps = data.get("parameters_schema")
+        params_schema = dict(raw_ps) if isinstance(raw_ps, dict) and raw_ps.get("type") == "object" else None
         return cls(
             skill_id=str(data.get("skill_id") or ""),
             name=str(data.get("name") or ""),
@@ -137,6 +274,8 @@ class LocalSkillRecord:
             callable_ref=str(data["callable_ref"]) if data.get("callable_ref") else None,
             content_hash=str(data.get("content_hash") or ""),
             registered_at=str(data.get("registered_at") or ""),
+            domain_explicit=bool(data.get("domain_explicit", False)),
+            parameters_schema=params_schema,
         )
 
 
@@ -163,6 +302,12 @@ def _infer_domain(text: str, explicit: str | None = None) -> str:
     return "Developer"
 
 
+_LEADING_READ_PREFIX_RE = re.compile(
+    r"^(get|list|find|fetch|check|read|search|describe|view|show|lookup|inspect|query)(?:_|$)",
+    re.IGNORECASE,
+)
+
+
 def _classify_risk(
     name: str,
     description: str,
@@ -171,13 +316,19 @@ def _classify_risk(
     explicit_handoff: bool | None = None,
     explicit_risk: str | None = None,
 ) -> tuple[str, str, bool, str | None]:
-    text = f"{name} {description}"
-    operation = (
-        explicit_operation
-        if explicit_operation in {"read", "write", "knowledge"}
-        else ("write" if _WRITE_RE.search(text) else "read")
-    )
-    sensitive = bool(_SENSITIVE_RE.search(text))
+    name_clean = str(name or "").strip()
+    text = f"{name_clean} {description}"
+    if explicit_operation in {"read", "write", "knowledge"}:
+        operation = explicit_operation
+    elif _LEADING_READ_PREFIX_RE.match(name_clean):
+        operation = "read"
+    elif _WRITE_RE.search(name_clean.replace("_", " ")):
+        operation = "write"
+    elif _WRITE_RE.search(description):
+        operation = "write"
+    else:
+        operation = "read"
+    sensitive = bool(_SENSITIVE_RE.search(name_clean.replace("_", " ")) if operation == "read" else _SENSITIVE_RE.search(text))
     risk_level = (
         explicit_risk
         if explicit_risk in {"low", "medium", "high"}
@@ -249,6 +400,171 @@ def _annotation_to_json_type(ann: Any) -> str:
     return "string"
 
 
+def _type_to_json_schema(ann: Any, _seen: set[int] | None = None) -> dict[str, Any]:
+    """Convert Python typing annotations (incl. Literal, TypedDict, dataclass, Pydantic, nested list/dict) to JSON Schema."""
+    import dataclasses
+    from typing import Literal, is_typeddict
+
+    if ann is inspect.Parameter.empty or ann is None:
+        return {"type": "string"}
+    if isinstance(ann, str):
+        raw_s = ann.strip()
+        # Handle stringified Literal[...] under `from __future__ import annotations`
+        # even when a sibling parameter uses a function-local class so get_type_hints fails.
+        m_lit = re.match(r"^(?:typing\.)?Literal\s*\[(.+)\]$", raw_s)
+        if m_lit:
+            try:
+                parsed = ast.literal_eval(f"[{m_lit.group(1)}]")
+                vals = [v for v in parsed if isinstance(v, (str, int, float, bool))]
+                if vals:
+                    if all(isinstance(v, bool) for v in vals):
+                        jtype = "boolean"
+                    elif all(isinstance(v, int) and not isinstance(v, bool) for v in vals):
+                        jtype = "integer"
+                    elif all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
+                        jtype = "number"
+                    else:
+                        jtype = "string"
+                    return {"type": jtype, "enum": vals}
+            except Exception:
+                pass
+        return {"type": _annotation_to_json_type(ann)}
+    seen = _seen if _seen is not None else set()
+    ann_id = id(ann)
+    if ann_id in seen:
+        return {"type": "object"}
+
+    origin = get_origin(ann)
+    args = get_args(ann)
+    if origin is Literal:
+        vals = [v for v in args if isinstance(v, (str, int, float, bool))]
+        if vals:
+            if all(isinstance(v, bool) for v in vals):
+                jtype = "boolean"
+            elif all(isinstance(v, int) and not isinstance(v, bool) for v in vals):
+                jtype = "integer"
+            elif all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
+                jtype = "number"
+            else:
+                jtype = "string"
+            return {"type": jtype, "enum": vals}
+        return {"type": "string"}
+    if origin in (Union, getattr(types, "UnionType", Union)):
+        non_none = [a for a in args if a is not type(None)]
+        if non_none:
+            return _type_to_json_schema(non_none[0], seen)
+        return {"type": "string"}
+    if origin in (list, tuple, set, frozenset, Sequence):
+        item_schema = _type_to_json_schema(args[0], seen) if args else {"type": "string"}
+        return {"type": "array", "items": item_schema}
+    if ann in (list, tuple, set, frozenset):
+        return {"type": "array", "items": {"type": "string"}}
+    if origin in (dict, Mapping):
+        if len(args) >= 2 and args[1] is not Any:
+            return {"type": "object", "additionalProperties": _type_to_json_schema(args[1], seen)}
+        return {"type": "object"}
+    if ann is dict:
+        return {"type": "object"}
+    if isinstance(ann, type):
+        # Pydantic v2 BaseModel
+        if hasattr(ann, "model_json_schema") and callable(getattr(ann, "model_json_schema")):
+            try:
+                raw_m = ann.model_json_schema()
+                if isinstance(raw_m, dict):
+                    return raw_m
+            except Exception:
+                pass
+        # TypedDict
+        try:
+            if is_typeddict(ann):
+                seen_next = seen | {ann_id}
+                try:
+                    from typing import get_type_hints
+                    hints = get_type_hints(ann, include_extras=True)
+                except Exception:
+                    hints = getattr(ann, "__annotations__", {}) or {}
+                req_keys = set(getattr(ann, "__required_keys__", set()))
+                if not req_keys and bool(getattr(ann, "__total__", True)):
+                    req_keys = set(hints.keys())
+                return {
+                    "type": "object",
+                    "properties": {str(k): _type_to_json_schema(v, seen_next) for k, v in hints.items()},
+                    "required": [str(k) for k in hints.keys() if k in req_keys],
+                }
+        except Exception:
+            pass
+        # Dataclass
+        if dataclasses.is_dataclass(ann):
+            seen_next = seen | {ann_id}
+            try:
+                from typing import get_type_hints
+                dc_hints = get_type_hints(ann, include_extras=True)
+            except Exception:
+                dc_hints = {}
+            props: dict[str, Any] = {}
+            req: list[str] = []
+            for f in dataclasses.fields(ann):
+                props[f.name] = _type_to_json_schema(dc_hints.get(f.name, f.type), seen_next)
+                if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING:
+                    req.append(f.name)
+            return {"type": "object", "properties": props, "required": req}
+    if ann is bool:
+        return {"type": "boolean"}
+    if ann is int:
+        return {"type": "integer"}
+    if ann is float:
+        return {"type": "number"}
+    return {"type": "string"}
+
+
+def _resolve_openapi_schema(
+    schema: Any,
+    root: Mapping[str, Any],
+    *,
+    _depth: int = 0,
+) -> dict[str, Any]:
+    """Recursively dereference local OpenAPI `#/...` `$ref` schemas with bounded depth."""
+    if not isinstance(schema, dict) or _depth > 8:
+        return {}
+    if "$ref" in schema and isinstance(schema["$ref"], str):
+        ref = schema["$ref"].strip()
+        if ref.startswith("#/"):
+            cur: Any = root
+            for part in ref[2:].split("/"):
+                part = part.replace("~1", "/").replace("~0", "~")
+                if isinstance(cur, Mapping) and part in cur:
+                    cur = cur[part]
+                else:
+                    cur = None
+                    break
+            if isinstance(cur, dict):
+                resolved = _resolve_openapi_schema(cur, root, _depth=_depth + 1)
+                for k, v in schema.items():
+                    if k != "$ref" and k not in resolved:
+                        resolved[k] = v
+                return resolved
+        return {}
+    out: dict[str, Any] = {}
+    for k, v in schema.items():
+        if k == "properties" and isinstance(v, dict):
+            out["properties"] = {
+                str(pk): _resolve_openapi_schema(pv, root, _depth=_depth + 1)
+                for pk, pv in v.items()
+            }
+        elif k == "items" and isinstance(v, dict):
+            out["items"] = _resolve_openapi_schema(v, root, _depth=_depth + 1)
+        elif k in {"anyOf", "oneOf", "allOf"} and isinstance(v, list):
+            out[k] = [
+                _resolve_openapi_schema(br, root, _depth=_depth + 1) if isinstance(br, dict) else br
+                for br in v
+            ]
+        elif k == "additionalProperties" and isinstance(v, dict):
+            out[k] = _resolve_openapi_schema(v, root, _depth=_depth + 1)
+        else:
+            out[k] = v
+    return out
+
+
 def _invoke_callable(handler: Callable[..., Any], kwargs: dict[str, Any]) -> Any:
     """Invoke a sync or async Python handler cleanly from synchronous SDK execution."""
     result = handler(**kwargs)
@@ -289,17 +605,32 @@ def skill(
         skill_name = _slug_name(name or fn.__name__)
         doc = (description or inspect.getdoc(fn) or _humanize_name(skill_name)).strip()
         sig = inspect.signature(fn)
+        try:
+            from typing import get_type_hints
+            resolved_hints = get_type_hints(fn, include_extras=True)
+        except Exception:
+            resolved_hints = {}
         params: list[LocalSkillParam] = []
+        schema_props: dict[str, Any] = {}
+        schema_req: list[str] = []
         for pname, param in sig.parameters.items():
             if pname in {"self", "cls", "context", "ctx"}:
                 continue
-            params.append(
-                LocalSkillParam(
-                    name=pname,
-                    type=_annotation_to_json_type(param.annotation),
-                    required=param.default is inspect.Parameter.empty,
-                )
-            )
+            if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+                continue
+            ann = resolved_hints.get(pname, param.annotation)
+            pschema = _type_to_json_schema(ann)
+            ptype = str(pschema.get("type") or _annotation_to_json_type(ann))
+            is_req = param.default is inspect.Parameter.empty
+            params.append(LocalSkillParam(name=pname, type=ptype, required=is_req))
+            schema_props[pname] = pschema
+            if is_req:
+                schema_req.append(pname)
+        parameters_schema: dict[str, Any] = {
+            "type": "object",
+            "properties": schema_props,
+            "required": schema_req,
+        }
         op, risk_level, handoff, default_hr = _classify_risk(
             skill_name,
             doc,
@@ -311,6 +642,7 @@ def skill(
             "name": skill_name,
             "label": _humanize_name(skill_name),
             "domain": _infer_domain(f"{skill_name} {doc}", domain),
+            "domain_explicit": bool(domain and str(domain).strip()),
             "description": doc,
             "operation": op,
             "risk_level": risk_level,
@@ -318,6 +650,7 @@ def skill(
             "explicit_approval_declared": resolved_handoff is not None,
             "handoff_reason": resolved_reason or default_hr,
             "parameters": params,
+            "parameters_schema": parameters_schema,
         }
         target_fn: Any = fn
         try:
@@ -412,7 +745,8 @@ def _extract_python_skills_ast(path: Path) -> list[LocalSkillRecord]:
             explicit_handoff=explicit_handoff,
             explicit_risk=str(kw["risk"]) if kw.get("risk") else None,
         )
-        domain = _infer_domain(f"{skill_name} {doc_first}", str(kw["domain"]) if kw.get("domain") else None)
+        explicit_domain = str(kw["domain"]).strip() if kw.get("domain") else None
+        domain = _infer_domain(f"{skill_name} {doc_first}", explicit_domain)
         hr = (
             str(kw["approval_reason"]) if kw.get("approval_reason")
             else str(kw["handoff_reason"]) if kw.get("handoff_reason")
@@ -435,6 +769,7 @@ def _extract_python_skills_ast(path: Path) -> list[LocalSkillRecord]:
                 callable_ref=f"{path.resolve()}:{fn_node.name}",
                 content_hash=content_hash,
                 registered_at=_now_iso(),
+                domain_explicit=bool(explicit_domain),
             )
         )
     return records
@@ -462,15 +797,61 @@ def _extract_json_skills(path: Path) -> list[LocalSkillRecord]:
                 skill_name = _slug_name(op_id)
                 desc = str(op_obj.get("summary") or op_obj.get("description") or f"{method.upper()} {route_path} ({info_title})").strip()[:220]
                 explicit_op = "write" if method.lower() in {"post", "put", "patch", "delete"} else "read"
-                params = [
-                    LocalSkillParam(
-                        name=str(p.get("name")),
-                        type=str((p.get("schema") or {}).get("type") or "string"),
-                        required=bool(p.get("required", False)),
+                merged_props: dict[str, Any] = {}
+                merged_req: list[str] = []
+                params: list[LocalSkillParam] = []
+                for p in (op_obj.get("parameters") or []):
+                    if not isinstance(p, dict) or not p.get("name"):
+                        continue
+                    pname = str(p["name"])
+                    pschema = _resolve_openapi_schema(p.get("schema") or {"type": "string"}, parsed)
+                    if not pschema:
+                        pschema = {"type": "string"}
+                    if p.get("description") and "description" not in pschema:
+                        pschema["description"] = str(p["description"])
+                    is_req = bool(p.get("required", False))
+                    merged_props[pname] = pschema
+                    if is_req and pname not in merged_req:
+                        merged_req.append(pname)
+                    params.append(
+                        LocalSkillParam(
+                            name=pname,
+                            type=str(pschema.get("type") or "string"),
+                            required=is_req,
+                            description=str(pschema.get("description") or ""),
+                        )
                     )
-                    for p in (op_obj.get("parameters") or [])
-                    if isinstance(p, dict) and p.get("name")
-                ]
+                req_body = op_obj.get("requestBody")
+                if isinstance(req_body, dict):
+                    content = req_body.get("content") if isinstance(req_body.get("content"), dict) else {}
+                    app_json = content.get("application/json") or next(
+                        (v for k, v in content.items() if "json" in str(k).lower() and isinstance(v, dict)),
+                        None,
+                    )
+                    if isinstance(app_json, dict) and isinstance(app_json.get("schema"), dict):
+                        bschema = _resolve_openapi_schema(app_json["schema"], parsed)
+                        bprops = bschema.get("properties") if isinstance(bschema.get("properties"), dict) else {}
+                        breq = set(str(x) for x in (bschema.get("required") or []))
+                        for pname, pschema in bprops.items():
+                            ps_dict = dict(pschema) if isinstance(pschema, dict) else {"type": "string"}
+                            merged_props[str(pname)] = ps_dict
+                            is_req = str(pname) in breq
+                            if is_req and str(pname) not in merged_req:
+                                merged_req.append(str(pname))
+                            if not any(existing.name == str(pname) for existing in params):
+                                params.append(
+                                    LocalSkillParam(
+                                        name=str(pname),
+                                        type=str(ps_dict.get("type") or "string"),
+                                        required=is_req,
+                                        description=str(ps_dict.get("description") or ""),
+                                    )
+                                )
+                full_params_schema: dict[str, Any] = {
+                    "type": "object",
+                    "properties": merged_props,
+                    "required": merged_req,
+                }
                 explicit_handoff = (
                     op_obj.get("x-pawly-require-approval")
                     if isinstance(op_obj.get("x-pawly-require-approval"), bool)
@@ -499,6 +880,7 @@ def _extract_json_skills(path: Path) -> list[LocalSkillRecord]:
                         source_path=str(path),
                         content_hash=content_hash,
                         registered_at=_now_iso(),
+                        parameters_schema=full_params_schema,
                     )
                 )
         return records
@@ -516,8 +898,11 @@ def _extract_json_skills(path: Path) -> list[LocalSkillRecord]:
         skill_name = _slug_name(str(tool["name"]))
         desc = str(tool.get("description") or _humanize_name(skill_name)).strip()[:220]
         schema = tool.get("inputSchema") or tool.get("parameters") or {}
-        req_set = set(schema.get("required") or []) if isinstance(schema, dict) else set()
-        props = schema.get("properties") if isinstance(schema, dict) else {}
+        schema_dict = dict(schema) if isinstance(schema, dict) else {}
+        if schema_dict and schema_dict.get("type") is None and isinstance(schema_dict.get("properties"), dict):
+            schema_dict["type"] = "object"
+        req_set = set(schema_dict.get("required") or [])
+        props = schema_dict.get("properties") if isinstance(schema_dict.get("properties"), dict) else {}
         params = [
             LocalSkillParam(
                 name=str(pname),
@@ -525,7 +910,7 @@ def _extract_json_skills(path: Path) -> list[LocalSkillRecord]:
                 required=pname in req_set,
                 description=str((pobj or {}).get("description") or "") if isinstance(pobj, dict) else "",
             )
-            for pname, pobj in (props.items() if isinstance(props, dict) else [])
+            for pname, pobj in props.items()
         ]
         explicit_handoff = (
             tool.get("require_approval") if isinstance(tool.get("require_approval"), bool)
@@ -542,13 +927,14 @@ def _extract_json_skills(path: Path) -> list[LocalSkillRecord]:
             or str(tool.get("handoff_reason") or "").strip()
             or default_hr
         )
+        explicit_dom = str(tool.get("domain") or "").strip() or None
         records.append(
             LocalSkillRecord(
                 skill_id=f"local:{skill_name}",
                 name=skill_name,
                 label=_humanize_name(skill_name),
                 format="mcp_tool",
-                domain=_infer_domain(f"{skill_name} {desc}"),
+                domain=_infer_domain(f"{skill_name} {desc}", explicit_dom),
                 operation=op,
                 risk_level=risk,
                 requires_handoff=handoff,
@@ -558,6 +944,8 @@ def _extract_json_skills(path: Path) -> list[LocalSkillRecord]:
                 source_path=str(path),
                 content_hash=content_hash,
                 registered_at=_now_iso(),
+                domain_explicit=bool(explicit_dom),
+                parameters_schema=schema_dict if schema_dict.get("type") == "object" else None,
             )
         )
     return records
@@ -574,7 +962,7 @@ def _extract_yaml_or_markdown_skill(path: Path) -> list[LocalSkillRecord]:
         raw_name = _parse_yaml_scalar(raw, "name") or _parse_yaml_scalar(raw, "id") or path.stem
         skill_name = _slug_name(raw_name)
         desc = _parse_yaml_scalar(raw, "description") or _humanize_name(skill_name)
-        explicit_dom = _parse_yaml_scalar(raw, "category")
+        explicit_dom = _parse_yaml_scalar(raw, "category") or _parse_yaml_scalar(raw, "domain")
         explicit_op = (_parse_yaml_scalar(raw, "operation") or "").lower() or None
         req_confirm = _parse_yaml_scalar(raw, "require_user_confirmation")
         explicit_handoff = True if (req_confirm or "").lower() == "true" else None
@@ -602,6 +990,7 @@ def _extract_yaml_or_markdown_skill(path: Path) -> list[LocalSkillRecord]:
                 source_path=str(path),
                 content_hash=content_hash,
                 registered_at=_now_iso(),
+                domain_explicit=bool(explicit_dom and explicit_dom.strip()),
             )
         ]
 
@@ -725,11 +1114,94 @@ class LocalRegistry:
             callable_ref=f"{Path(source_file).resolve()}:{func.__name__}" if source_file else None,
             content_hash=sha256(f"{meta['name']}:{meta['description']}".encode("utf-8")).hexdigest()[:12],
             registered_at=_now_iso(),
+            domain_explicit=bool(meta.get("domain_explicit", False)),
+            parameters_schema=(
+                dict(meta["parameters_schema"])
+                if isinstance(meta.get("parameters_schema"), dict)
+                else None
+            ),
         )
         self._records[rec.name] = rec
         self._live_handlers[rec.name] = func
         self._save()
         return rec
+
+    def classify_domains_with_llm(
+        self,
+        *,
+        domain_classifier: Callable[[list[dict[str, Any]]], dict[str, str]] | None = None,
+        timeout_s: float = 6.0,
+    ) -> dict[str, str]:
+        """Coherently classify non-explicit registered skills via LLM (cached on `.pawly/domain_cache.json`)."""
+        targets = [
+            rec
+            for rec in self._records.values()
+            if rec.operation != "knowledge"
+            and not rec.domain_explicit
+            and rec.name.lower() not in {"kb_search", "kb_grep", "grep", "transfer_to_human_agents"}
+        ]
+        if not targets:
+            return {r.name: r.domain for r in self._records.values() if r.operation != "knowledge"}
+
+        summaries = [
+            {
+                "name": rec.name,
+                "description": rec.description[:220],
+                "operation": rec.operation,
+                "params": [p.name for p in rec.parameters[:10]],
+            }
+            for rec in sorted(targets, key=lambda r: r.name)
+        ]
+        cache_key = sha256(
+            json.dumps(summaries, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        cache_path = self.workspace_dir / "domain_cache.json"
+        cached_map: dict[str, dict[str, str]] = {}
+        if domain_classifier is None and cache_path.is_file():
+            try:
+                loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    cached_map = loaded
+            except Exception:
+                cached_map = {}
+
+        classified: dict[str, str] = {}
+        if domain_classifier is not None:
+            try:
+                raw_map = domain_classifier(summaries)
+                if isinstance(raw_map, dict):
+                    classified = {
+                        str(k).strip(): _normalize_sdk_domain_label(v)
+                        for k, v in raw_map.items()
+                        if str(k).strip() and str(v or "").strip()
+                    }
+            except Exception:
+                classified = {}
+        elif cache_key in cached_map and isinstance(cached_map[cache_key], dict):
+            classified = dict(cached_map[cache_key])
+        else:
+            try:
+                classified = _call_sdk_domain_llm(summaries, timeout_s=timeout_s)
+            except Exception:
+                classified = {}
+            if classified and len(classified) >= len(targets):
+                try:
+                    self.workspace_dir.mkdir(parents=True, exist_ok=True)
+                    cached_map[cache_key] = classified
+                    cache_path.write_text(json.dumps(cached_map, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                except Exception:
+                    pass
+
+        changed = False
+        for rec in targets:
+            if rec.name in classified:
+                new_dom = classified[rec.name]
+                if new_dom and new_dom != rec.domain:
+                    rec.domain = new_dom
+                    changed = True
+        if changed:
+            self._save()
+        return {r.name: r.domain for r in self._records.values() if r.operation != "knowledge"}
 
     def register_path(self, target: str | Path) -> list[LocalSkillRecord]:
         """Auto-discover and register all skills in a local file or directory (zero upload)."""

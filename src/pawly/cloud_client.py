@@ -18,7 +18,7 @@ from pathlib import Path
 import secrets
 import threading
 import time
-from typing import Any
+from typing import Any, Sequence
 from urllib import error as urllib_error
 from urllib import parse as urllib_parse
 from urllib import request as urllib_request
@@ -305,7 +305,7 @@ class CloudAWMClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "pawly-sdk/0.8.5",
+            "User-Agent": "pawly-sdk/0.8.6",
         }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -375,7 +375,7 @@ class CloudAWMClient:
         url = f"{self.cloud_url}/api/pawly/cli/status"
         headers: dict[str, str] = {
             "Accept": "application/json",
-            "User-Agent": "pawly-sdk/0.8.5",
+            "User-Agent": "pawly-sdk/0.8.6",
         }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -421,7 +421,7 @@ class CloudAWMClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "pawly-sdk/0.8.5",
+            "User-Agent": "pawly-sdk/0.8.6",
             "Authorization": f"Bearer {self.api_key}",
             "X-Pawly-Key": self.api_key,
         }
@@ -503,7 +503,7 @@ class CloudAWMClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.5",
+                "User-Agent": "pawly-sdk/0.8.6",
             },
             method="POST",
         )
@@ -545,7 +545,7 @@ class CloudAWMClient:
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.5",
+                "User-Agent": "pawly-sdk/0.8.6",
             },
             method="POST",
         )
@@ -590,7 +590,7 @@ class CloudAWMClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "X-Pawly-Key": self.api_key,
-                "User-Agent": "pawly-sdk/0.8.5",
+                "User-Agent": "pawly-sdk/0.8.6",
             },
             method="POST",
         )
@@ -643,19 +643,26 @@ class CloudAWMClient:
         user_id: str = "",
         session_id: str | None = None,
         pawprint_boundaries: dict[str, list[str]] | None = None,
+        user_tool_names: Sequence[str] | None = None,
+        discoverable_tool_names: Sequence[str] | None = None,
         api_url: str | None = None,
     ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "session_id": session_id,
+            "tools": tools,
+            "knowledge_docs": list(knowledge_docs or []),
+            "models": list(models or []),
+            "router_profile": router_profile,
+            "user_id": user_id,
+            "pawprint_boundaries": dict(pawprint_boundaries or {}),
+        }
+        if user_tool_names:
+            body["user_tool_names"] = [str(x) for x in user_tool_names if str(x).strip()]
+        if discoverable_tool_names:
+            body["discoverable_tool_names"] = [str(x) for x in discoverable_tool_names if str(x).strip()]
         return self._engine_post(
             "/v1/engine/sessions",
-            {
-                "session_id": session_id,
-                "tools": tools,
-                "knowledge_docs": list(knowledge_docs or []),
-                "models": list(models or []),
-                "router_profile": router_profile,
-                "user_id": user_id,
-                "pawprint_boundaries": dict(pawprint_boundaries or {}),
-            },
+            body,
             api_url=api_url,
         )
 
@@ -747,6 +754,42 @@ class CloudAWMClient:
         return self._engine_post(
             f"/v1/engine/sessions/{urllib_parse.quote(session_id, safe='')}/kb/grep",
             {"pattern": pattern, "max_matches": int(max_matches)},
+            api_url=api_url,
+        )
+
+    def record_session_feedback(
+        self,
+        session_id: str,
+        *,
+        success: bool,
+        csat: float | None = None,
+        tier_rank: int | None = None,
+        output_tokens: int | None = None,
+        domain: str = "",
+        regime: str = "",
+        friction_flag: str = "",
+        weight: float = 1.0,
+        api_url: str | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "success": bool(success),
+            "weight": float(weight),
+        }
+        if csat is not None:
+            payload["csat"] = float(csat)
+        if tier_rank is not None:
+            payload["tier_rank"] = int(tier_rank)
+        if output_tokens is not None:
+            payload["output_tokens"] = int(output_tokens)
+        if domain:
+            payload["domain"] = str(domain)
+        if regime:
+            payload["regime"] = str(regime)
+        if friction_flag:
+            payload["friction_flag"] = str(friction_flag)
+        return self._engine_post(
+            f"/v1/engine/sessions/{urllib_parse.quote(session_id, safe='')}/feedback",
+            payload,
             api_url=api_url,
         )
 

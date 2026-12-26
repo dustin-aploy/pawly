@@ -27,7 +27,7 @@
   <a href="#integrations">Integrations</a> &nbsp;·&nbsp;
   <a href="#cli-reference">CLI</a> &nbsp;·&nbsp;
   <a href="#development--contributing">Contributing</a> &nbsp;·&nbsp;
-  <a href="https://developer.aploy.ai/docs">Docs</a>
+  <a href="https://developer.aploy.ai/docs?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel">Docs</a>
 </p>
 
 <br />
@@ -102,7 +102,7 @@ When a write tool marked `require_approval=True` is called, it pauses and return
 <summary><strong>Other integration patterns: OpenAI/Anthropic loop · MCP stdio · Standalone run</strong></summary>
 
 - **Custom OpenAI / Anthropic / vLLM loop**: call `sess = app.session(user_id="usr_alice")` → `req = sess.prepare()` → call your LLM with `model=req.wire_model` → `verdict = sess.review(resp)` → `sess.run_tools(verdict.tool_calls)`.
-- **Cursor / Claude Code / Codex MCP**: run `pawly register ./skills --knowledge ./policies` (optional), then `pawly mcp --print-config` (see the [MCP Integration Guide](https://developer.aploy.ai/mcp)):
+- **Cursor / Claude Code / Codex MCP**: run `pawly register ./skills --knowledge ./policies` (optional), then `pawly mcp --print-config` (see the [MCP Integration Guide](https://developer.aploy.ai/mcp?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel)):
   ```json
   {
     "mcpServers": {
@@ -146,7 +146,7 @@ Pawly wraps your agent runtime with three lightweight layers:
 ### Local Execution & Privacy
 
 - **Runs locally in your process**: the Apache-2.0 SDK, CLI, MCP stdio server, `pawly doctor` static validator, your tool handler code, local policy files/DBs, and all BYOM LLM API keys and requests.
-- **Hosted AWM backend**: evaluates `~20ms` state transitions and model routing from lightweight tool schemas and session turns — handler source code is never uploaded. Includes a free developer tier (`50,000 free Action Credits/month`, no card required); authenticate via `pawly login` or generate a key at [developer.aploy.ai/pawly/onboarding](https://developer.aploy.ai/pawly/onboarding).
+- **Hosted AWM backend**: evaluates `~20ms` state transitions and model routing from lightweight tool schemas and session turns — handler source code is never uploaded. Includes a free developer tier (`50,000 free Action Credits/month`, no card required); authenticate via `pawly login` or generate a key at [developer.aploy.ai/pawly/onboarding](https://developer.aploy.ai/pawly/onboarding?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel).
 
 ---
 
@@ -174,7 +174,7 @@ Pawly cuts System 2 spend by **50%+** without modifying your system prompt:
 
 ## Benchmarks (τ³-bench)
 
-**Submitted #1 on τ³-bench (PR #902 under review, reproducible eval traces included)** — full 4-trial protocol across **1,500 episodes** in 4 domains, 0-byte system-prompt invasion, official model API tariffs ([PR #902](https://github.com/sierra-research/tau2-bench/pull/902) · [detailed breakdown](https://developer.aploy.ai/benchmarks/tau3-bench)):
+**Submitted #1 on τ³-bench (PR #902 under review, reproducible eval traces included)** — full 4-trial protocol across **1,500 episodes** in 4 domains, 0-byte system-prompt invasion, official model API tariffs ([PR #902](https://github.com/sierra-research/tau2-bench/pull/902) · [detailed breakdown](https://developer.aploy.ai/benchmarks/tau3-bench?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel)):
 
 <p align="center">
   <img src="docs/assets/pawly_github_benchmarks.png" alt="Pawly tau3-bench Pareto frontier and domain breakdown (PR #902 under review)" width="100%" />
@@ -200,7 +200,7 @@ Pawly cuts System 2 spend by **50%+** without modifying your system prompt:
 | Layer | Supported |
 | :--- | :--- |
 | **BYOM Models** *(30+ calibrated)* | OpenAI · Anthropic Claude · Google Gemini · DeepSeek · Qwen · OpenRouter · Ollama · vLLM · OpenAI/Anthropic-compatible endpoints |
-| **Runtimes & MCP Hosts** | LangGraph · OpenAI Agents SDK · CrewAI · Claude Code · Cursor · Codex · OpenClaw · Dify · Custom Python loops ([MCP guide](https://developer.aploy.ai/mcp)) |
+| **Runtimes & MCP Hosts** | LangGraph · OpenAI Agents SDK · CrewAI · Claude Code · Cursor · Codex · OpenClaw · Dify · Custom Python loops ([MCP guide](https://developer.aploy.ai/mcp?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel)) |
 | **Skill & Knowledge Specs** | `@pawly.skill` Python · OpenAPI 3.1 JSON · MCP JSON · `SKILL.md` · Pawprint YAML · Local `.md/.txt/.json/.csv` · Custom RAG / Vector DBs |
 
 ---
@@ -216,7 +216,7 @@ Pawly cuts System 2 spend by **50%+** without modifying your system prompt:
 | `pawly list` | List registered skills, Risk Gate rules, and knowledge docs |
 | `pawly doctor` *(alias: `validate`)* | Run the 6-rule Skill Contract check (`--strict` for CI) |
 | `pawly run "<task>" --user-id u1` | Execute a multi-step task end-to-end with BYOM models |
-| `pawly mcp [--print-config]` | Run MCP JSON-RPC 2.0 stdio server or print client JSON ([guide](https://developer.aploy.ai/mcp)) |
+| `pawly mcp [--print-config]` | Run MCP JSON-RPC 2.0 stdio server or print client JSON ([guide](https://developer.aploy.ai/mcp?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel)) |
 | `pawly models` | List pre-calibrated BYOM model profiles |
 | `pawly memory list\|set\|delete\|clear --user-id u1` | Manage per-user preferences |
 
@@ -237,12 +237,12 @@ Please open an issue before submitting large API changes, and keep runtime depen
 
 ### References
 
-- [Documentation](https://developer.aploy.ai/docs)
-- [Interactive AWM Explorer](https://developer.aploy.ai/awm)
-- [MCP Integration Guide](https://developer.aploy.ai/mcp)
-- [τ³-bench Evaluation Breakdown (PR #902 under review)](https://developer.aploy.ai/benchmarks/tau3-bench)
-- [API Key Setup](https://developer.aploy.ai/pawly/onboarding)
-- [Platform Overview](https://developer.aploy.ai/pawly)
+- [Documentation](https://developer.aploy.ai/docs?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel)
+- [Interactive AWM Explorer](https://developer.aploy.ai/awm?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel)
+- [MCP Integration Guide](https://developer.aploy.ai/mcp?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel)
+- [τ³-bench Evaluation Breakdown (PR #902 under review)](https://developer.aploy.ai/benchmarks/tau3-bench?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel)
+- [API Key Setup](https://developer.aploy.ai/pawly/onboarding?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel)
+- [Platform Overview](https://developer.aploy.ai/pawly?utm_source=github&utm_medium=readme&utm_campaign=oss_funnel)
 - [Runnable Examples](https://github.com/dustin-aploy/pawly/tree/main/examples) · [Issue Tracker](https://github.com/dustin-aploy/pawly/issues)
 
 ---
@@ -254,7 +254,7 @@ Apache-2.0 — see [LICENSE](https://github.com/dustin-aploy/pawly/blob/main/LIC
 <details>
 <summary><strong>Monorepo Legacy v0.1.x Compatibility Layer</strong></summary>
 
-Inside `anybots_platform`, `aploy/developer/pawly/open_pawly/src/pawly/` ships the unified **Pawly v0.8.5** SDK alongside co-resident v0.1.x local **Action Layer** compatibility modules used by monorepo services (`pawly_cloud`, `pawly_skill_bridge`, and legacy tests).
+Inside `anybots_platform`, `aploy/developer/pawly/open_pawly/src/pawly/` ships the unified **Pawly v0.8.6** SDK alongside co-resident v0.1.x local **Action Layer** compatibility modules used by monorepo services (`pawly_cloud`, `pawly_skill_bridge`, and legacy tests).
 
 - Legacy local entrypoint `pawly.achieve(...)` evaluates a local Policy across all registered Skill actions without requiring Pawly Cloud.
 - That legacy local Action Layer compatibility mode does not provide Skill Discovery, Skill Selection, or Progressive Disclosure; for new integrations use the unified API (`pawly.register`, `app.tools`, `app.run`, `app.session`).

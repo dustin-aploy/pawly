@@ -2,6 +2,14 @@
 
 All notable changes to `pawly` are documented in this file.
 
+## [0.8.6] - 2026-12-27
+
+### Universal Multi-Domain Generalization, OpenAI `/responses` Support & Multi-Arg Prefetching
+- **Native OpenAI `/responses` API support**: `pawly.models` now auto-detects Responses-only models (e.g. `gpt-6*`, `gpt-5.6*`, or explicit `protocol="openai_responses"`) and transparently falls back from `/chat/completions` to `/responses` on HTTP 400/404, eliminating the need for custom `llm=` adapters.
+- **Full JSON Schema extraction for any domain**: `pawly.local_registry` now extracts full nested JSON Schema from `Literal`, `TypedDict`, `dataclass`, Pydantic v2 models, OpenAPI 3.1 `requestBody`/`$ref`, and MCP `inputSchema` (including `from __future__ import annotations` resolution), with accurate read/write classification and `user_tool_names` / `discoverable_tool_names` propagation.
+- **Automatic lightweight outcome feedback**: `app.run()` / `_drive_session` now supports `auto_feedback: bool = True` to report implicit session outcome calibration signals to Pawly Cloud without requiring manual `app.feedback()` calls.
+- **Cloud Engine improvements**: Non-hardcoded multi-domain routing calibration (cold-start isolation and cost convergence), generic commerce-field detection, KB-grounded escalation guards, and Stage 1 (Same-Record Co-Occurrence) + Stage 2 (PASTE / cost-aware trajectory-mined) multi-argument zero-LLM prefetching.
+
 ## [0.8.5] - 2026-12-26
 
 ### Cloud Version, Account Level & Public Naming Cleanup

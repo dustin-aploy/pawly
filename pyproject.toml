@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pawly"
-version = "0.8.5"
+version = "0.8.6"
 description = "Think once. Execute many. Pawly — Agent System 1 (~20ms action co-processor) Python SDK, CLI & MCP server (zero dependencies)."
 readme = "PYPI_README.md"
 license = { text = "Apache-2.0" }
@@ -47,12 +47,12 @@ pawly = "pawly.cli:main"
 dev = ["pytest>=8"]
 
 [project.urls]
-Homepage = "https://developer.aploy.ai/pawly"
-Documentation = "https://developer.aploy.ai/docs"
-"Live AWM Demo" = "https://developer.aploy.ai/awm"
-Onboarding = "https://developer.aploy.ai/pawly/onboarding"
-Benchmarks = "https://developer.aploy.ai/benchmarks/tau3-bench"
-"MCP Guide" = "https://developer.aploy.ai/mcp"
+Homepage = "https://developer.aploy.ai/pawly?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel"
+Documentation = "https://developer.aploy.ai/docs?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel"
+"Live AWM Demo" = "https://developer.aploy.ai/awm?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel"
+Onboarding = "https://developer.aploy.ai/pawly/onboarding?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel"
+Benchmarks = "https://developer.aploy.ai/benchmarks/tau3-bench?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel"
+"MCP Guide" = "https://developer.aploy.ai/mcp?utm_source=pypi&utm_medium=package&utm_campaign=oss_funnel"
 Repository = "https://github.com/dustin-aploy/pawly"
 Issues = "https://github.com/dustin-aploy/pawly/issues"
 Changelog = "https://github.com/dustin-aploy/pawly/blob/main/CHANGELOG.md"

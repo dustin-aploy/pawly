@@ -261,7 +261,7 @@ class Model:
     effort: str | None = None  # "low" | "medium" | "high" (auto-resolved if None)
     base_url: str | None = None
     api_key: str | None = None
-    protocol: str = "auto"  # "auto" | "openai" | "anthropic"
+    protocol: str = "auto"  # "auto" | "openai" | "openai_responses" | "anthropic"
     headers: dict[str, str] = field(default_factory=dict)
     timeout: float = 120.0
     # Optional explicit overrides (USD / 1M tokens)
@@ -300,7 +300,7 @@ class Model:
 
     @property
     def resolved_protocol(self) -> str:
-        if self.protocol in {"openai", "anthropic"}:
+        if self.protocol in {"openai", "openai_responses", "anthropic"}:
             return self.protocol
         return _PROVIDER_DEFAULTS.get(self.provider, {}).get("protocol", "openai")
 
@@ -484,6 +484,16 @@ def parse_model_spec(spec: str | Model | ModelTier | Mapping[str, Any]) -> Model
     raise TypeError(f"Unsupported model spec: {type(spec).__name__}")
 
 
+class _UpstreamHTTPError(RuntimeError):
+    """RuntimeError subclass carrying HTTP status metadata for protocol auto-fallback."""
+
+    def __init__(self, status_code: int, url: str, body: str) -> None:
+        super().__init__(f"Upstream LLM HTTP {status_code} at {url}: {body}")
+        self.status_code = int(status_code)
+        self.url = url
+        self.body = body
+
+
 def _http_post_json(
     url: str,
     payload: dict[str, Any],
@@ -499,7 +509,7 @@ def _http_post_json(
             return json.loads(raw)
     except urllib.error.HTTPError as exc:
         err_body = exc.read().decode("utf-8", errors="replace")[:500]
-        raise RuntimeError(f"Upstream LLM HTTP {exc.code} at {url}: {err_body}") from exc
+        raise _UpstreamHTTPError(exc.code, url, err_body) from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Failed to reach upstream LLM at {url}: {exc.reason}") from exc
 
@@ -518,12 +528,137 @@ def _require_provider_api_key(model_cfg: Model) -> str:
     )
 
 
+def _uses_openai_responses_api(model_cfg: Model) -> bool:
+    if model_cfg.resolved_protocol == "openai_responses":
+        return True
+    return model_cfg.provider == "openai" and model_cfg.wire_model.lower().startswith(("gpt-6", "gpt-5.6"))
+
+
+def _to_openai_responses_payload(
+    model_cfg: Model,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    effort: str | None,
+) -> dict[str, Any]:
+    resp_input: list[dict[str, Any]] = []
+    for msg in messages:
+        role = str(msg.get("role") or "")
+        if role in {"system", "user"}:
+            resp_input.append({"role": role, "content": str(msg.get("content") or "")})
+        elif role == "assistant":
+            content_txt = str(msg.get("content") or "")
+            if content_txt:
+                resp_input.append({"role": "assistant", "content": content_txt})
+            for tc in msg.get("tool_calls") or []:
+                fn_blk = tc.get("function") if isinstance(tc.get("function"), dict) else tc
+                raw_args = fn_blk.get("arguments")
+                args_str = (
+                    raw_args
+                    if isinstance(raw_args, str)
+                    else json.dumps(raw_args or {}, ensure_ascii=False)
+                )
+                resp_input.append(
+                    {
+                        "type": "function_call",
+                        "call_id": str(tc.get("id") or tc.get("call_id") or ""),
+                        "name": str(fn_blk.get("name") or ""),
+                        "arguments": args_str,
+                    }
+                )
+        elif role == "tool":
+            resp_input.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": str(msg.get("tool_call_id") or ""),
+                    "output": str(msg.get("content") or ""),
+                }
+            )
+
+    payload: dict[str, Any] = {
+        "model": model_cfg.wire_model,
+        "input": resp_input,
+    }
+    if tools:
+        resp_tools: list[dict[str, Any]] = []
+        for t in tools:
+            fn_blk = t.get("function") if isinstance(t.get("function"), dict) else t
+            resp_tools.append(
+                {
+                    "type": "function",
+                    "name": str(fn_blk.get("name") or ""),
+                    "description": str(fn_blk.get("description") or ""),
+                    "parameters": dict(fn_blk.get("parameters") or {"type": "object", "properties": {}}),
+                }
+            )
+        payload["tools"] = resp_tools
+
+    prof, _ = model_cfg.resolve_profile()
+    if effort and effort in {"low", "medium", "high"} and prof.supports_reasoning_effort:
+        payload["reasoning"] = {"effort": effort}
+    return payload
+
+
+def _parse_openai_responses_data(data: dict[str, Any]) -> dict[str, Any]:
+    text_parts: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
+    for item in data.get("output") or []:
+        if not isinstance(item, dict):
+            continue
+        itype = item.get("type")
+        if itype == "message":
+            for part in item.get("content") or []:
+                if isinstance(part, dict) and isinstance(part.get("text"), str):
+                    text_parts.append(part["text"])
+        elif itype == "function_call":
+            tool_calls.append(
+                {
+                    "id": str(item.get("call_id") or item.get("id") or f"call_{len(tool_calls)}"),
+                    "type": "function",
+                    "function": {
+                        "name": str(item.get("name") or ""),
+                        "arguments": str(item.get("arguments") or "{}"),
+                    },
+                }
+            )
+    usage = data.get("usage") or {}
+    in_details = usage.get("input_tokens_details") or {}
+    return {
+        "content": "\n".join(text_parts).strip(),
+        "tool_calls": tool_calls,
+        "usage": {
+            "prompt_tokens": int(usage.get("input_tokens") or usage.get("prompt_tokens") or 0),
+            "completion_tokens": int(usage.get("output_tokens") or usage.get("completion_tokens") or 0),
+            "cached_tokens": int((in_details.get("cached_tokens") if isinstance(in_details, dict) else 0) or 0),
+        },
+        "raw": data,
+    }
+
+
+def _call_openai_responses_protocol(
+    model_cfg: Model,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    effort: str | None,
+) -> dict[str, Any]:
+    url = f"{model_cfg.resolved_base_url}/responses"
+    headers = {"Content-Type": "application/json", **model_cfg.headers}
+    api_key = _require_provider_api_key(model_cfg)
+    if api_key:
+        headers.setdefault("Authorization", f"Bearer {api_key}")
+    payload = _to_openai_responses_payload(model_cfg, messages, tools, effort)
+    data = _http_post_json(url, payload, headers, timeout=model_cfg.timeout)
+    return _parse_openai_responses_data(data)
+
+
 def _call_openai_protocol(
     model_cfg: Model,
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]],
     effort: str | None,
 ) -> dict[str, Any]:
+    if _uses_openai_responses_api(model_cfg):
+        return _call_openai_responses_protocol(model_cfg, messages, tools, effort)
+
     url = f"{model_cfg.resolved_base_url}/chat/completions"
     headers = {"Content-Type": "application/json", **model_cfg.headers}
     api_key = _require_provider_api_key(model_cfg)
@@ -540,7 +675,15 @@ def _call_openai_protocol(
     if effort and effort in {"low", "medium", "high"} and prof.supports_reasoning_effort:
         payload["reasoning_effort"] = effort
 
-    data = _http_post_json(url, payload, headers, timeout=model_cfg.timeout)
+    try:
+        data = _http_post_json(url, payload, headers, timeout=model_cfg.timeout)
+    except _UpstreamHTTPError as exc:
+        body_low = exc.body.lower()
+        if exc.status_code in {400, 404} and any(
+            tok in body_low for tok in ("responses", "not supported", "unsupported", "chat/completions")
+        ):
+            return _call_openai_responses_protocol(model_cfg, messages, tools, effort)
+        raise
     choices = data.get("choices") or []
     msg = (choices[0].get("message") or {}) if choices else {}
     tool_calls = msg.get("tool_calls") or []
@@ -737,6 +880,8 @@ def make_universal_runner(
         cfg = model_registry.get(req.model) or parse_model_spec(req.model)
         if cfg.resolved_protocol == "anthropic":
             return _call_anthropic_protocol(cfg, req.messages, req.tools, req.effort)
+        if cfg.resolved_protocol == "openai_responses":
+            return _call_openai_responses_protocol(cfg, req.messages, req.tools, req.effort)
         return _call_openai_protocol(cfg, req.messages, req.tools, req.effort)
 
     return _wrap_with_telemetry(_http_adapter)
