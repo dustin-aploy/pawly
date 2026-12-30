@@ -15,22 +15,88 @@ from typing import Any, TextIO
 from uuid import uuid4
 
 from .app import PawlyApp, ToolCallItem
+from .cloud_client import CloudAWMError
+
+
+def _local_mcp_tool_list(app: PawlyApp) -> list[dict[str, Any]]:
+    """Build MCP tool definitions strictly from local schemas when Pawly Cloud is unavailable."""
+    tools: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+    for item in app._schema_payloads():
+        name = str(item["name"])
+        seen_names.add(name)
+        op = str(item.get("operation") or "read")
+        requires_approval = bool(item.get("requires_approval", False))
+        policy = "review" if requires_approval else "allow"
+        approval_str = "required" if requires_approval else "none"
+        desc = str(item.get("description") or item.get("label") or name).strip()
+        contract_line = f"[Pawly Tool Contract] operation={op}; policy={policy}; approval={approval_str}"
+        full_desc = f"{desc}\n{contract_line}" if desc else contract_line
+        tools.append(
+            {
+                "name": name,
+                "description": full_desc,
+                "inputSchema": dict(item.get("parameters") or {"type": "object", "properties": {}, "required": []}),
+            }
+        )
+    if app.knowledge is not None and app.knowledge.doc_count > 0:
+        titles = ", ".join(d.title for d in app.knowledge.docs[:10])
+        if "kb_search" not in seen_names:
+            tools.append(
+                {
+                    "name": "kb_search",
+                    "description": (
+                        f"Search registered session knowledge documents using BM25 lexical ranking. "
+                        f"Available docs ({app.knowledge.doc_count}): {titles}.\n"
+                        "[Pawly Tool Contract] operation=read; policy=allow; approval=none"
+                    ),
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "query": {"type": "string", "description": "Search query for policy or knowledge lookup."},
+                        },
+                        "required": ["query"],
+                    },
+                }
+            )
+        if "kb_grep" not in seen_names:
+            tools.append(
+                {
+                    "name": "kb_grep",
+                    "description": (
+                        "Regex or literal substring search across session knowledge document lines.\n"
+                        "[Pawly Tool Contract] operation=read; policy=allow; approval=none"
+                    ),
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "pattern": {"type": "string", "description": "Regex or literal substring pattern to grep."},
+                        },
+                        "required": ["pattern"],
+                    },
+                }
+            )
+    return tools
 
 
 def _mcp_tool_list(app: PawlyApp, session_id: str) -> list[dict[str, Any]]:
-    sess = app.session(session_id=session_id)
     tools: list[dict[str, Any]] = []
-    for t in sess.tools:
-        fn = t["function"]
-        tools.append(
-            {
-                "name": fn["name"],
-                "description": fn["description"],
-                "inputSchema": fn["parameters"],
-            }
-        )
+    try:
+        sess = app.session(session_id=session_id)
+        for t in sess.tools:
+            fn = t["function"]
+            tools.append(
+                {
+                    "name": fn["name"],
+                    "description": fn["description"],
+                    "inputSchema": fn["parameters"],
+                }
+            )
+    except CloudAWMError:
+        tools = _local_mcp_tool_list(app)
+    existing_names = {t["name"] for t in tools}
     has_approval = any(r.requires_handoff for r in app.registry.list_skills()) or bool(app.pawprint_boundaries.get("review"))
-    if has_approval:
+    if has_approval and "pawly_approve" not in existing_names:
         tools.append(
             {
                 "name": "pawly_approve",

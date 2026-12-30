@@ -354,3 +354,27 @@ def test_cli_version_mcp_print_config_and_persisted_kb(
     cfg_out = json.loads(capsys.readouterr().out)
     assert cfg_out["mcpServers"]["pawly"]["command"] == "pawly"
     assert cfg_out["mcpServers"]["pawly"]["args"] == ["mcp"]
+
+
+def test_mcp_tools_list_works_offline_without_api_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PAWLY_API_KEY", raising=False)
+    monkeypatch.setenv("PAWLY_HOME", str(tmp_path / ".pawly_home"))
+
+    example_cfg = Path(__file__).resolve().parents[1] / "examples" / "pawly.yaml"
+    app = pawly.PawlyApp.from_config(example_cfg)
+
+    init_resp = handle_mcp_request(
+        app,
+        {
+            "jsonrpc": "2.0",
+            "id": 0,
+            "method": "initialize",
+            "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "glama", "version": "1.0"}},
+        },
+    )
+    assert init_resp is not None and init_resp["result"]["serverInfo"]["name"] == "pawly-mcp"
+
+    list_resp = handle_mcp_request(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+    assert list_resp is not None and "error" not in list_resp
+    tool_names = {t["name"] for t in list_resp["result"]["tools"]}
+    assert {"kb_search", "kb_grep", "pawly_approve", "search_products", "place_order"} <= tool_names
